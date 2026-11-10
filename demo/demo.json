@@ -1,0 +1,82 @@
+{
+  "success": true,
+  "deliveries": [
+    {
+      "carrier_code": "rm",
+      "description": "Demo: UK route (Royal Mail)",
+      "status_code": 4,
+      "tracking_number": "DEMO000001GB",
+      "events": [
+        {"event": "Out for delivery", "date": "2026-11-10 07:42:00", "location": "Bristol Delivery Office"},
+        {"event": "Arrived at delivery office", "date": "2026-11-10 05:10:00", "location": "Bristol Delivery Office"},
+        {"event": "Sorted", "date": "2026-11-09 23:20:00", "location": "Bristol Mail Centre"},
+        {"event": "In transit", "date": "2026-11-09 19:05:00", "location": "Swindon Mail Centre"},
+        {"event": "Item received", "date": "2026-11-09 15:30:00", "location": "Reading Mail Centre"}
+      ],
+      "date_expected": "2026-11-10 00:00:00"
+    },
+    {
+      "carrier_code": "ups",
+      "description": "Demo: China to UK (UPS)",
+      "status_code": 2,
+      "tracking_number": "DEMO000002",
+      "events": [
+        {"event": "Arrived at facility", "date": "2026-11-10 09:15:00", "location": "East Midlands Airport, United Kingdom"},
+        {"event": "Departed from facility", "date": "2026-11-09 22:40:00", "location": "Koeln, Germany"},
+        {"event": "Arrived at facility", "date": "2026-11-09 14:05:00", "location": "Koeln, Germany"},
+        {"event": "Departed from facility", "date": "2026-11-08 20:30:00", "location": "Hong Kong"},
+        {"event": "Origin scan", "date": "2026-11-07 18:12:00", "location": "Shenzhen, China"},
+        {"event": "Label created", "date": "2026-11-07 10:00:00"}
+      ],
+      "date_expected": "2026-11-12 09:00:00",
+      "date_expected_end": "2026-11-12 13:00:00"
+    },
+    {
+      "carrier_code": "dhl",
+      "description": "Demo: one place only (DHL)",
+      "status_code": 3,
+      "tracking_number": "DEMO000003",
+      "events": [
+        {"event": "Ready for collection at the Post Office", "date": "2026-11-10 11:30:00", "location": "Clifton, Bristol"},
+        {"event": "Arrived at pickup point", "date": "2026-11-10 10:02:00", "location": "Clifton, Bristol"}
+      ]
+    },
+    {
+      "carrier_code": "hermes",
+      "description": "Demo: vague places (Evri)",
+      "status_code": 6,
+      "tracking_number": "DEMO000004",
+      "events": [
+        {"event": "We tried to deliver but no one was home", "date": "2026-11-10 13:14:00", "location": "London"},
+        {"event": "Out for delivery", "date": "2026-11-10 08:01:00", "location": "London"},
+        {"event": "At our hub", "date": "2026-11-09 21:40:00", "location": "XJ-44 Sort Hub"},
+        {"event": "Received", "date": "2026-11-09 12:00:00", "location": "GB"}
+      ]
+    },
+    {
+      "carrier_code": "amzluk",
+      "description": "Demo: no places (Amazon)",
+      "status_code": 2,
+      "tracking_number": "DEMO000005",
+      "events": [
+        {"event": "Package has left the carrier facility", "date": "2026-11-10 06:00:00"},
+        {"event": "Package arrived at a carrier facility", "date": "2026-11-09 22:00:00"},
+        {"event": "Shipped", "date": "2026-11-09 15:00:00"}
+      ],
+      "date_expected": "2026-11-11"
+    },
+    {
+      "carrier_code": "dpd",
+      "description": "Demo: delivered across Europe (DPD)",
+      "status_code": 0,
+      "tracking_number": "DEMO000006",
+      "events": [
+        {"event": "Delivered", "date": "2026-11-08 12:04:00", "location": "Bath"},
+        {"event": "Out for delivery", "date": "2026-11-08 07:30:00", "location": "Bristol Depot"},
+        {"event": "At hub", "date": "2026-11-07 23:10:00", "location": "Hinckley, United Kingdom"},
+        {"event": "In transit", "date": "2026-11-06 18:00:00", "location": "Paris, France"},
+        {"event": "Collected", "date": "2026-11-05 16:45:00", "location": "Madrid, Spain"}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,133 @@
+package com.ricmakepeace.courier.data
+
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+enum class NotifyLevel(val label: String, val detail: String) {
+    ALL("Every tracking update", "Each scan the carrier records"),
+    STATUS("Status changes", "Shipped, out for delivery, delivered, problems"),
+    KEY("Key moments only", "Out for delivery, delivered, ready for pickup, problems"),
+}
+
+data class NotificationSettings(
+    val level: NotifyLevel = NotifyLevel.STATUS,
+    /** Android 16+: a live card (status-bar chip, lock screen) while a parcel is out for delivery. */
+    val liveUpdates: Boolean = true,
+    val quietHours: Boolean = false,
+    /** Minutes after midnight. */
+    val quietStart: Int = 22 * 60,
+    val quietEnd: Int = 7 * 60,
+)
+
+/** Decides which notification channel an alert goes to, and whether it reaches the watch. */
+enum class AlertKind { KEY, PROBLEM, MINOR }
+
+data class Alert(val delivery: Delivery, val kind: AlertKind)
+
+object NotificationRules {
+    private val KEY_STATUSES = setOf(
+        DeliveryStatus.OUT_FOR_DELIVERY, DeliveryStatus.DELIVERED, DeliveryStatus.READY_FOR_PICKUP,
+    )
+    private val PROBLEM_STATUSES = setOf(DeliveryStatus.FAILED_ATTEMPT, DeliveryStatus.EXCEPTION)
+
+    /** Journey bar: label created → in transit → out for delivery → delivered. */
+    const val JOURNEY_MAX = 300
+    val JOURNEY_POINTS = listOf(100, 200)
+
+    fun alertFor(old: Delivery, new: Delivery, level: NotifyLevel): Alert? {
+        val statusChanged = old.status != new.status
+        val newEvent = new.latestEvent != null && new.latestEvent != old.latestEvent
+        if (!statusChanged && !newEvent) return null
+        val kind = when {
+            statusChanged && new.status in PROBLEM_STATUSES -> AlertKind.PROBLEM
+            statusChanged && new.status in KEY_STATUSES -> AlertKind.KEY
+            else -> AlertKind.MINOR
+        }
+        val wanted = when (level) {
+            NotifyLevel.ALL -> true
+            NotifyLevel.STATUS -> statusChanged
+            NotifyLevel.KEY -> kind != AlertKind.MINOR
+        }
+        return if (wanted) Alert(new, kind) else null
+    }
+
+    /** Changes worth telling the user about. New deliveries were added by the user, so they're skipped. */
+    fun alerts(previous: List<Delivery>, current: List<Delivery>, level: NotifyLevel, muted: Set<String>): List<Alert> {
+        val before = previous.associateBy { it.id }
+        return current.mapNotNull { d ->
+            if (d.id in muted) null else before[d.id]?.let { alertFor(it, d, level) }
+        }
+    }
+
+    /**
+     * Google reserves Live Updates for things happening right now (like food delivery), not
+     * general parcel tracking, so only a parcel that is actually out for delivery gets one.
+     */
+    fun wantsLiveUpdate(d: Delivery): Boolean = d.status == DeliveryStatus.OUT_FOR_DELIVERY
+
+    fun journeyProgress(status: DeliveryStatus): Int = when (status) {
+        DeliveryStatus.INFO_RECEIVED, DeliveryStatus.NOT_FOUND -> 40
+        DeliveryStatus.OUT_FOR_DELIVERY -> 250
+        DeliveryStatus.DELIVERED -> JOURNEY_MAX
+        else -> 150
+    }
+
+    fun inQuietHours(now: LocalTime, s: NotificationSettings): Boolean {
+        if (!s.quietHours || s.quietStart == s.quietEnd) return false
+        val minute = now.hour * 60 + now.minute
+        return if (s.quietStart < s.quietEnd) minute >= s.quietStart && minute < s.quietEnd
+        else minute >= s.quietStart || minute < s.quietEnd // spans midnight, e.g. 22:00–07:00
+    }
+
+    /** [t], or the end of the quiet hours it falls in: background checks pause until then. */
+    fun outsideQuietHours(t: LocalDateTime, s: NotificationSettings): LocalDateTime {
+        if (!inQuietHours(t.toLocalTime(), s)) return t
+        val end = t.toLocalDate().atTime(s.quietEnd / 60, s.quietEnd % 60)
+        return if (end > t) end else end.plusDays(1)
+    }
+
+    // ---- Short text for small spaces (collapsed notification, watch, status-bar chip) ----
+
+    fun clock(t: LocalDateTime, is24Hour: Boolean): String =
+        if (is24Hour) t.format(DateTimeFormatter.ofPattern("HH:mm"))
+        else t.format(DateTimeFormatter.ofPattern("h:mma", Locale.UK)).lowercase().replace(":00", "")
+
+    /** "2–4pm", "14:00–16:00" or "2pm" when Parcel has a time for today; null otherwise. */
+    fun timeWindowToday(d: Delivery, today: LocalDate, is24Hour: Boolean): String? {
+        val start = d.expectedStart?.takeIf { it.hasTime && it.dateTime.toLocalDate() == today } ?: return null
+        val end = d.expectedEnd?.takeIf { it.hasTime && it.dateTime.toLocalDate() == today && it.dateTime > start.dateTime }
+        val from = clock(start.dateTime, is24Hour)
+        if (end == null) return from
+        val to = clock(end.dateTime, is24Hour)
+        // "2pm–4pm" reads better as "2–4pm".
+        val suffix = listOf("am", "pm").firstOrNull { from.endsWith(it) && to.endsWith(it) }
+        return if (suffix != null) "${from.removeSuffix(suffix)}–$to" else "$from–$to"
+    }
+
+    /** "2–4pm", "due today", "due tomorrow", "due Thu 12 Nov"; null when unknown or delivered. */
+    fun expectedShort(d: Delivery, today: LocalDate, is24Hour: Boolean): String? {
+        if (d.status == DeliveryStatus.DELIVERED) return null
+        timeWindowToday(d, today, is24Hour)?.let { return it }
+        val date = d.expectedStart?.dateTime?.toLocalDate() ?: return null
+        return when {
+            date == today -> "due today"
+            date == today.plusDays(1) -> "due tomorrow"
+            date.isAfter(today) -> "due " + date.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.UK))
+            else -> null // estimate has passed; don't repeat a stale date
+        }
+    }
+
+    /** First line on the phone and watch: "Out for delivery · 2–4pm". */
+    fun headline(d: Delivery, today: LocalDate, is24Hour: Boolean): String =
+        listOfNotNull(d.status.label, expectedShort(d, today, is24Hour)).joinToString(" · ")
+
+    /** Status-bar chip: Android shows up to about 7 characters. */
+    fun chipText(d: Delivery, today: LocalDate, is24Hour: Boolean): String {
+        val window = timeWindowToday(d, today, is24Hour) ?: return "Today"
+        // Too long for the chip ("10:30–11:30am"): show just the start ("10:30am").
+        return if (window.length <= 7) window else clock(d.expectedStart!!.dateTime, is24Hour)
+    }
+}

@@ -1,0 +1,71 @@
+# Courier — Android companion for Parcel
+
+An unofficial Android app that shows your [Parcel](https://parcelapp.net) deliveries, using Parcel's
+official API (Premium). Same account as Parcel on your Mac and iPhone, so everything stays in sync.
+
+> **Courier is not made by, or affiliated with, Parcel or its developer.** Parcel is created by
+> [Ivan Pavlov](https://parcelapp.net/help/about-parcel.html). All the tracking data comes from Parcel's
+> service, so you need a Parcel Premium subscription and your own API key. If you like Courier, please
+> support the original app.
+
+## What it does
+- Lists active and delivered packages with status, latest update and days to go
+- Full tracking history per package
+- Add a delivery (tracking number + carrier, postcode/email where the carrier needs it); the carrier is
+  guessed from the tracking number's format, and you can pick a different one
+- Notifications when a delivery changes: choose every update, status changes or key moments only;
+  separate sound settings for key moments, problems and other updates; quiet hours (no background
+  checks until they end); mute a delivery
+- Only out for delivery, delivered and problems reach a Wear OS watch
+- Android 16+: a Live Update (status-bar chip, lock screen card with a journey bar) while a parcel
+  is out for delivery
+- Choose how often to check (15 min to daily at a set time), with an optional smart mode that
+  switches to every 15 minutes while a delivery is out for delivery or due within 3 hours
+
+Editing, renaming and deleting aren't in Parcel's API: use the Mac app or web.parcelapp.net.
+
+## Parcel's limits (built into the app)
+- 20 refreshes an hour — the app stops itself before going over and keeps some spare for pull-to-refresh
+- 20 new deliveries a day
+- Data is whatever Parcel's server last fetched from the carrier
+
+## Install on your phone
+1. On the phone: Settings → About phone → tap **Build number** 7 times (turns on Developer options).
+2. Settings → System → Developer options → turn on **USB debugging**.
+3. Plug the phone into the Mac and accept the "Allow USB debugging?" prompt.
+4. In this folder run:
+
+   ```
+   export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+   ./gradlew installRelease
+   ```
+
+   (Or open the folder in Android Studio and press Run.)
+5. Open **Courier**, tap **Add API key**, paste the key from web.parcelapp.net → API → Create a Key.
+
+## Project layout
+- `data/` — Parcel API client, JSON parsing, cache and rate limiting
+- `work/` — background check and notifications
+- `ui/` — screens (list, detail, add, settings) and theme
+
+## Testing notifications without Parcel
+
+Debug builds include a hook that replays two delivery lists through the notifier:
+
+```
+adb shell "run-as com.ricmakepeace.courier sh -c 'cat > files/before.json'" < before.json
+adb shell "run-as com.ricmakepeace.courier sh -c 'cat > files/after.json'" < after.json
+adb shell am broadcast -n com.ricmakepeace.courier/.DebugNotifyReceiver            # post
+adb shell am broadcast -n com.ricmakepeace.courier/.DebugNotifyReceiver --ez clear true  # clear
+```
+
+## Credits
+- **[Parcel](https://parcelapp.net)** by **Ivan Pavlov**: the delivery tracking app and service this companion
+  is built on. Courier uses [Parcel's public API](https://parcelapp.net/help/api.html) and does nothing Parcel
+  itself doesn't offer. "Parcel" is the name of Ivan Pavlov's app and is used here only to say what Courier works with.
+- **[MapLibre Android](https://maplibre.org)** draws the delivery map.
+- **[OpenFreeMap](https://openfreemap.org)** provides the map tiles, using data from
+  **[© OpenStreetMap contributors](https://www.openstreetmap.org/copyright)**.
+
+## Licence
+[MIT](LICENSE). This covers Courier's code only, not Parcel, its API or its data.

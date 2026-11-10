@@ -1,0 +1,55 @@
+{
+  "success": true,
+  "deliveries": [
+    {
+      "carrier_code": "rm",
+      "description": "Running shoes",
+      "status_code": 4,
+      "tracking_number": "RM123456789GB",
+      "events": [
+        {"event": "Out for delivery", "date": "2026-11-07 07:42:00", "location": "Bristol Delivery Office"},
+        {"event": "Arrived at delivery office", "date": "2026-11-07 05:10:00", "location": "Bristol Delivery Office"},
+        {"event": "Item received", "date": "2026-11-05 18:03:00", "location": "Swindon Mail Centre", "additional": "Signature required"}
+      ],
+      "date_expected": "2026-11-07 00:00:00"
+    },
+    {
+      "carrier_code": "ups",
+      "description": "MacBook charger",
+      "status_code": 2,
+      "tracking_number": "1Z999AA10123456784",
+      "events": [
+        {"event": "Departed from facility", "date": "2026-11-06 22:15:00", "location": "Koeln, Germany"},
+        {"event": "Arrived at facility", "date": "2026-11-06 14:00:00", "location": "Koeln, Germany"}
+      ],
+      "date_expected": "2026-11-10 09:00:00",
+      "date_expected_end": "2026-11-10 13:00:00"
+    },
+    {
+      "carrier_code": "dhl",
+      "description": "Coffee beans",
+      "status_code": 8,
+      "tracking_number": "JD014600006281234567",
+      "events": [],
+      "date_expected": "2026-11-12"
+    },
+    {
+      "carrier_code": "amzluk",
+      "description": "Book: The Overstory",
+      "status_code": 7,
+      "tracking_number": "TBA303030303030",
+      "events": [
+        {"event": "Delivery address problem — action needed", "date": "2026-11-07 09:30:00"}
+      ]
+    },
+    {
+      "carrier_code": "ups",
+      "description": "Headphones",
+      "status_code": 0,
+      "tracking_number": "1Z999AA10123456785",
+      "events": [
+        {"event": "Delivered, left at front door", "date": "2026-11-04 12:41:00", "location": "Bath"}
+      ]
+    }
+  ]
+}

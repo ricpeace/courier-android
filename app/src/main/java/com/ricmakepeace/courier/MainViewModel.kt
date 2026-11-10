@@ -1,0 +1,244 @@
+package com.ricmakepeace.courier
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.ricmakepeace.courier.data.ApiException
+import com.ricmakepeace.courier.data.Carrier
+import com.ricmakepeace.courier.data.Delivery
+import com.ricmakepeace.courier.data.DeliveryRepository
+import com.ricmakepeace.courier.data.NewDelivery
+import com.ricmakepeace.courier.data.NotificationSettings
+import com.ricmakepeace.courier.data.RefreshResult
+import com.ricmakepeace.courier.data.RefreshSettings
+import com.ricmakepeace.courier.work.Notifier
+import com.ricmakepeace.courier.work.RefreshWorker
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class UiState(
+    val hasKey: Boolean = false,
+    val deliveries: List<Delivery> = emptyList(),
+    /** False until the saved copy has been read, so the empty state doesn't flash on launch. */
+    val cacheLoaded: Boolean = false,
+    val carriers: List<Carrier> = emptyList(),
+    val carriersLoaded: Boolean = false,
+    val refreshing: Boolean = false,
+    val adding: Boolean = false,
+    val lastUpdated: Long = 0,
+    val notificationsEnabled: Boolean = true,
+    val refreshSettings: RefreshSettings = RefreshSettings(),
+    val notificationSettings: NotificationSettings = NotificationSettings(),
+    val mutedDeliveries: Set<String> = emptySet(),
+    /** When the next background check is planned (0 = none). */
+    val nextCheckAt: Long = 0,
+    /** Debug builds only: made-up deliveries from files/demo.json, shown but never saved or notified. */
+    val demoDeliveries: List<Delivery> = emptyList(),
+) {
+    /** What the screens show: any demo deliveries, then Parcel's. Worked out once per state. */
+    val visibleDeliveries: List<Delivery> = if (demoDeliveries.isEmpty()) deliveries else demoDeliveries + deliveries
+}
+
+class MainViewModel(app: Application) : AndroidViewModel(app) {
+
+    private val repo = DeliveryRepository.get(app)
+
+    private val _state = MutableStateFlow(
+        UiState(
+            hasKey = repo.apiKey != null,
+            lastUpdated = repo.lastUpdated,
+            notificationsEnabled = repo.notificationsEnabled,
+            refreshSettings = repo.refreshSettings,
+            notificationSettings = repo.notificationSettings,
+            mutedDeliveries = repo.mutedDeliveries,
+        ),
+    )
+    val state = _state.asStateFlow()
+
+    private val _messages = Channel<String>(Channel.BUFFERED)
+    val messages = _messages.receiveAsFlow()
+
+    private val _openRequest = MutableStateFlow<String?>(null)
+    val openRequest = _openRequest.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            val cached = repo.cachedDeliveries()
+            _state.update {
+                // A refresh may already have landed; never replace fresh data with the saved copy.
+                if (it.cacheLoaded) it else it.copy(deliveries = cached.orEmpty(), cacheLoaded = true)
+            }
+        }
+        loadDemoDeliveries()
+        loadCarriers(force = false)
+        syncBackgroundWork()
+    }
+
+    val readsUsedThisHour: Int get() = repo.readsUsedThisHour()
+    val addsLeftToday: Int get() = repo.addsLeftToday()
+
+    private var refreshJob: Job? = null
+    private var refreshGeneration = 0
+
+    /** [userInitiated] = pull to refresh: shows the spinner, skips the 5-minute minimum and reports errors. */
+    fun refresh(userInitiated: Boolean) {
+        // A delivery may have been muted from a notification while the app was closed.
+        _state.update { it.copy(mutedDeliveries = repo.mutedDeliveries) }
+        if (!_state.value.hasKey) return
+        val running = refreshJob?.takeIf { it.isActive }
+        if (running != null && !userInitiated) return
+        if (userInitiated) _state.update { it.copy(refreshing = true) }
+        val generation = ++refreshGeneration
+        val updatedBefore = repo.lastUpdated
+        refreshJob = viewModelScope.launch {
+            try {
+                // A pull during an automatic refresh waits for it rather than spending a second read.
+                running?.join()
+                if (running == null || repo.lastUpdated == updatedBefore) {
+                    repo.refresh(force = userInitiated)?.let(::showResult)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ApiException) {
+                if (userInitiated || !e.rateLimited) _messages.send(e.message ?: "Couldn't refresh.")
+            } catch (e: Exception) {
+                if (userInitiated) _messages.send("Couldn't refresh. Try again in a moment.")
+            } finally {
+                // Only the latest request turns the spinner off.
+                if (generation == refreshGeneration) _state.update { it.copy(refreshing = false) }
+            }
+        }
+    }
+
+    private fun showResult(result: RefreshResult) {
+        _state.update { it.copy(deliveries = result.current, cacheLoaded = true, lastUpdated = repo.lastUpdated) }
+        syncBackgroundWork() // fresh data can change the smart-mode plan
+        syncLiveUpdates() // e.g. remove the live card once you've seen it's delivered
+    }
+
+    private fun syncLiveUpdates() {
+        val ctx = getApplication<Application>()
+        viewModelScope.launch { Notifier.syncLiveUpdates(ctx, _state.value.deliveries) }
+    }
+
+    fun setNotificationSettings(settings: NotificationSettings) {
+        repo.notificationSettings = settings
+        _state.update { it.copy(notificationSettings = settings) }
+        syncBackgroundWork() // quiet hours move the next check
+        syncLiveUpdates()
+    }
+
+    fun setMuted(id: String, muted: Boolean) {
+        repo.setMuted(id, muted)
+        _state.update { it.copy(mutedDeliveries = repo.mutedDeliveries) }
+        if (muted) Notifier.cancelFor(getApplication(), id)
+        syncLiveUpdates()
+    }
+
+    fun loadCarriers(force: Boolean) {
+        viewModelScope.launch {
+            val carriers = repo.carriers(forceReload = force)
+            _state.update { it.copy(carriers = carriers, carriersLoaded = true) }
+        }
+    }
+
+    fun saveApiKey(key: String) {
+        viewModelScope.launch {
+            refreshJob?.cancelAndJoin() // a refresh with the old key must not land afterwards
+            val changed = repo.replaceApiKey(key)
+            _state.update {
+                if (changed) it.copy(hasKey = repo.apiKey != null, deliveries = emptyList(), cacheLoaded = true, lastUpdated = 0)
+                else it.copy(hasKey = repo.apiKey != null)
+            }
+            syncBackgroundWork()
+            refresh(userInitiated = true)
+        }
+    }
+
+    fun signOut() {
+        viewModelScope.launch {
+            refreshJob?.cancelAndJoin()
+            repo.signOut()
+            Notifier.cancelAll(getApplication())
+            _state.update { it.copy(hasKey = false, deliveries = emptyList(), lastUpdated = 0) }
+            syncBackgroundWork()
+        }
+    }
+
+    fun setNotifications(enabled: Boolean) {
+        repo.notificationsEnabled = enabled
+        _state.update { it.copy(notificationsEnabled = enabled) }
+        syncBackgroundWork()
+        syncLiveUpdates()
+    }
+
+    fun setRefreshSettings(settings: RefreshSettings) {
+        repo.refreshSettings = settings
+        _state.update { it.copy(refreshSettings = settings) }
+        syncBackgroundWork()
+    }
+
+    fun addDelivery(delivery: NewDelivery, onSuccess: () -> Unit) {
+        if (_state.value.adding) return
+        viewModelScope.launch {
+            _state.update { it.copy(adding = true) }
+            try {
+                repo.addDelivery(delivery)
+                onSuccess()
+                _messages.send("Added. Tracking details appear once Parcel checks the carrier.")
+                // Pick up the new entry if the hourly budget allows; stay quiet if not.
+                try {
+                    repo.refresh(force = true)?.let(::showResult)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // The delivery is added; the list catches up at the next refresh.
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ApiException) {
+                _messages.send(e.message ?: "Couldn't add the delivery.")
+            } catch (e: Exception) {
+                _messages.send("Couldn't add the delivery. Try again in a moment.")
+            } finally {
+                _state.update { it.copy(adding = false) }
+            }
+        }
+    }
+
+    fun showMessage(text: String) {
+        viewModelScope.launch { _messages.send(text) }
+    }
+
+    fun openDelivery(id: String) {
+        _openRequest.value = id
+    }
+
+    fun consumeOpenRequest() {
+        _openRequest.value = null
+    }
+
+    /** Debug builds only (see src/debug DemoDeliveries): made-up deliveries for trying the screens. */
+    private fun loadDemoDeliveries() {
+        viewModelScope.launch {
+            val demo = DemoDeliveries.load(getApplication())
+            if (demo.isNotEmpty()) _state.update { it.copy(demoDeliveries = demo) }
+        }
+    }
+
+    private fun syncBackgroundWork() {
+        val ctx = getApplication<Application>()
+        viewModelScope.launch {
+            if (repo.apiKey != null && repo.notificationsEnabled) RefreshWorker.schedule(ctx)
+            else RefreshWorker.cancel(ctx)
+            _state.update { it.copy(nextCheckAt = repo.nextCheckAt) }
+        }
+    }
+}

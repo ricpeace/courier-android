@@ -1,0 +1,527 @@
+package com.ricmakepeace.courier.ui
+
+import android.graphics.RectF
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.OpenInFull
+import androidx.compose.material.icons.rounded.ZoomOutMap
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.ricmakepeace.courier.data.Delivery
+import com.ricmakepeace.courier.data.DeliveryEvent
+import com.ricmakepeace.courier.data.GeoPoint
+import com.ricmakepeace.courier.data.MapRoute
+import com.ricmakepeace.courier.data.PlaceLookup
+import com.ricmakepeace.courier.data.RouteStop
+import org.maplibre.android.MapLibre
+import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.geometry.LatLngBounds
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapLibreMapOptions
+import org.maplibre.android.maps.MapView
+import org.maplibre.android.maps.Style
+import org.maplibre.android.style.expressions.Expression.accumulated
+import org.maplibre.android.style.expressions.Expression.all
+import org.maplibre.android.style.expressions.Expression.color
+import org.maplibre.android.style.expressions.Expression.get
+import org.maplibre.android.style.expressions.Expression.gt
+import org.maplibre.android.style.expressions.Expression.has
+import org.maplibre.android.style.expressions.Expression.literal
+import org.maplibre.android.style.expressions.Expression.max
+import org.maplibre.android.style.expressions.Expression.not
+import org.maplibre.android.style.expressions.Expression.switchCase
+import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.Property
+import org.maplibre.android.style.layers.PropertyFactory.circleColor
+import org.maplibre.android.style.layers.PropertyFactory.circleOpacity
+import org.maplibre.android.style.layers.PropertyFactory.circleRadius
+import org.maplibre.android.style.layers.PropertyFactory.circleStrokeColor
+import org.maplibre.android.style.layers.PropertyFactory.circleStrokeWidth
+import org.maplibre.android.style.layers.PropertyFactory.lineCap
+import org.maplibre.android.style.layers.PropertyFactory.lineColor
+import org.maplibre.android.style.layers.PropertyFactory.lineDasharray
+import org.maplibre.android.style.layers.PropertyFactory.lineJoin
+import org.maplibre.android.style.layers.PropertyFactory.lineOpacity
+import org.maplibre.android.style.layers.PropertyFactory.lineWidth
+import org.maplibre.android.style.layers.PropertyFactory.textAllowOverlap
+import org.maplibre.android.style.layers.PropertyFactory.textColor
+import org.maplibre.android.style.layers.PropertyFactory.textField
+import org.maplibre.android.style.layers.PropertyFactory.textFont
+import org.maplibre.android.style.layers.PropertyFactory.textIgnorePlacement
+import org.maplibre.android.style.layers.PropertyFactory.textSize
+import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.sources.GeoJsonOptions
+import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.geojson.Feature
+import org.maplibre.geojson.FeatureCollection
+import org.maplibre.geojson.LineString
+import org.maplibre.geojson.Point
+
+// Free OpenStreetMap-based tiles from OpenFreeMap: no account or key.
+private const val STYLE_LIGHT = "https://tiles.openfreemap.org/styles/liberty"
+private const val STYLE_DARK = "https://tiles.openfreemap.org/styles/dark"
+
+private const val SRC_LINE = "courier-route-line"
+private const val SRC_STOPS = "courier-route-stops"
+private const val SRC_SELECTED = "courier-route-selected"
+private const val LAYER_STOPS = "courier-stops"
+private const val LAYER_LATEST = "courier-latest"
+private const val LAYER_CLUSTERS = "courier-clusters"
+private const val PROP_INDEX = "i"
+private const val PROP_LATEST = "latest"
+
+/** Pins closer than this (in dp-ish map pixels) share one bubble. */
+private const val CLUSTER_RADIUS = 24
+private const val MAX_FIT_ZOOM = 12.0
+/** Zoom for a single stop, and the least zoom when stepping to one. */
+private const val STOP_ZOOM = 10.0
+private const val WORLD_ZOOM = 2.0
+private const val CLUSTER_MAX_ZOOM = 14
+
+/**
+ * The map's stops for these events (empty until the places are looked up, or if none are known).
+ * Call it at screen level, not inside a lazy list item, so scrolling the card away and back
+ * doesn't look everything up again and make the card collapse and reappear.
+ */
+@Composable
+fun rememberRouteStops(events: List<DeliveryEvent>): List<RouteStop> {
+    val context = LocalContext.current
+    val stops by produceState(emptyList<RouteStop>(), events) {
+        val names = MapRoute.locationsToLookUp(events)
+        if (names.isEmpty()) return@produceState
+        value = MapRoute.stops(events, PlaceLookup.get(context).lookUp(names))
+    }
+    return stops
+}
+
+/**
+ * Where the parcel has been, from the carrier's scan locations. Shows nothing until at least
+ * one location has coordinates, so deliveries without locations (often Amazon) get no card.
+ */
+@Composable
+fun DeliveryMapCard(delivery: Delivery, stops: List<RouteStop>) {
+    if (stops.isEmpty()) return
+
+    var fullScreen by remember { mutableStateOf(false) }
+    val accent = delivery.status.color
+
+    Box(Modifier.padding(top = 16.dp)) {
+        GroupedItem(index = 0, count = 1) {
+            Box(Modifier.fillMaxWidth().height(200.dp)) {
+                RouteMap(stops, accent, modifier = Modifier.fillMaxSize())
+                // The small map is a preview: any tap opens the full-screen one.
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .clickable(onClickLabel = "Open map full screen") { fullScreen = true },
+                )
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.9f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Rounded.OpenInFull, contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+        }
+    }
+    SectionFooter("Approximate, based on the carrier's scan locations.")
+
+    if (fullScreen) {
+        FullScreenMap(delivery, stops, accent, onClose = { fullScreen = false })
+    }
+}
+
+@Composable
+private fun FullScreenMap(delivery: Delivery, stops: List<RouteStop>, accent: Color, onClose: () -> Unit) {
+    Dialog(
+        onDismissRequest = onClose,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        val controller = remember(stops) { RouteMapController(stops) }
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            RouteMap(stops, accent, controller = controller, modifier = Modifier.fillMaxSize())
+            MapButton(
+                Icons.Rounded.Close, "Close map", onClose,
+                Modifier.align(Alignment.TopStart).statusBarsPadding().padding(12.dp),
+            )
+            if (stops.size > 1) {
+                MapButton(
+                    Icons.Rounded.ZoomOutMap, "Show the whole route", controller::showWholeRoute,
+                    Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(12.dp),
+                )
+            }
+            StopCard(
+                controller, stops, accent, delivery.status.label,
+                Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp),
+            )
+        }
+    }
+}
+
+/** The selected stop, with ‹ › to step through the route when there's more than one. */
+@Composable
+private fun StopCard(
+    controller: RouteMapController,
+    stops: List<RouteStop>,
+    accent: Color,
+    statusLabel: String,
+    modifier: Modifier = Modifier,
+) {
+    val selected = controller.selected
+    val stop = stops[selected]
+    val multiStop = stops.size > 1
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(horizontal = 4.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (multiStop) StepButton(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Previous stop", selected > 0) {
+            controller.select(selected - 1, move = true)
+        }
+        Column(Modifier.weight(1f).padding(horizontal = if (multiStop) 4.dp else 12.dp, vertical = 4.dp)) {
+            Text(
+                stop.location,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = if (selected == stops.lastIndex) accent else MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                listOfNotNull(
+                    stop.event.text.takeIf { it.isNotBlank() },
+                    stop.event.date.takeIf { it.isNotBlank() }?.let(Dates::eventDate),
+                ).joinToString(" · "),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+            if (multiStop) {
+                Text(
+                    "Stop ${selected + 1} of ${stops.size} · $statusLabel",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
+        }
+        if (multiStop) StepButton(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Next stop", selected < stops.lastIndex) {
+            controller.select(selected + 1, move = true)
+        }
+    }
+}
+
+@Composable
+private fun StepButton(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
+    IconButton(onClick = onClick, enabled = enabled) { Icon(icon, label) }
+}
+
+@Composable
+private fun MapButton(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    IconButton(
+        onClick = onClick,
+        modifier = modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.95f)),
+    ) {
+        Icon(icon, contentDescription = label, tint = MaterialTheme.colorScheme.primary)
+    }
+}
+
+/**
+ * The full-screen map's selected stop, and the camera moves its buttons ask for. The map
+ * attaches itself once its style has loaded.
+ */
+@Stable
+private class RouteMapController(private val stops: List<RouteStop>) {
+    var selected by mutableIntStateOf(stops.lastIndex)
+        private set
+    private var map: MapLibreMap? = null
+    private var fitPadding = IntArray(4)
+
+    /** The map was closed (e.g. rebuilt for a new status colour): stop using it until the next attach. */
+    fun detach() {
+        map = null
+    }
+
+    fun attach(map: MapLibreMap, fitPadding: IntArray) {
+        this.map = map
+        this.fitPadding = fitPadding
+        highlight()
+    }
+
+    fun select(index: Int, move: Boolean) {
+        selected = index.coerceIn(stops.indices)
+        highlight()
+        val map = map ?: return
+        if (move) {
+            // Close enough that neighbouring stops come apart, without zooming out if already closer.
+            val zoom = maxOf(map.cameraPosition.zoom, STOP_ZOOM)
+            map.animateCamera(CameraUpdateFactory.newLatLngZoom(stops[selected].point.toLatLng(), zoom), 900)
+        }
+    }
+
+    fun showWholeRoute() {
+        map?.let { it.animateCamera(CameraUpdateFactory.newCameraPosition(routeCamera(it, stops, fitPadding)), 900) }
+    }
+
+    private fun highlight() {
+        map?.style?.getSourceAs<GeoJsonSource>(SRC_SELECTED)?.setGeoJson(stops[selected].point.toPoint())
+    }
+}
+
+/**
+ * A MapLibre map with the route drawn on it, zoomed to fit. Stops too close to tell apart at the
+ * current zoom are drawn as one bubble with a count. Rebuilt if the route changes (e.g. a new scan).
+ */
+@Composable
+private fun RouteMap(
+    stops: List<RouteStop>,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    /** Given for the full-screen map: gestures, tapping and stepping through stops. Null for the preview. */
+    controller: RouteMapController? = null,
+) = key(stops, accent) {
+    val interactive = controller != null
+    val context = LocalContext.current
+    val dark = isSystemInDarkTheme()
+    val density = LocalDensity.current
+    val colors = MaterialTheme.colorScheme
+    val palette = RoutePalette(
+        accent = accent.toArgb(),
+        stopFill = colors.surface.toArgb(),
+        stopStroke = colors.onSurfaceVariant.toArgb(),
+        text = colors.onSurface.toArgb(),
+        selected = colors.primary.toArgb(),
+    )
+    val fitPadding = with(density) {
+        val side = (if (interactive) 72.dp else 36.dp).roundToPx()
+        // Leave room for the stop card at the bottom of the full-screen map.
+        val bottom = side + (if (interactive) 140.dp else 0.dp).roundToPx()
+        intArrayOf(side, side, side, bottom)
+    }
+    val tapRadius = with(density) { 20.dp.toPx() }
+
+    val mapView = remember {
+        MapLibre.getInstance(context)
+        // Texture mode so the map clips to the rounded card and slides with screen transitions.
+        MapView(context, MapLibreMapOptions.createFromAttributes(context).textureMode(true)).apply { onCreate(null) }
+    }
+    MapLifecycle(mapView)
+    if (controller != null) DisposableEffect(mapView) { onDispose { controller.detach() } }
+
+    AndroidView(
+        factory = {
+            mapView.getMapAsync { map ->
+                map.uiSettings.apply {
+                    setAllGesturesEnabled(interactive)
+                    isRotateGesturesEnabled = false
+                    isTiltGesturesEnabled = false
+                    isCompassEnabled = false
+                    isLogoEnabled = false
+                    // OpenStreetMap's licence needs the attribution; keep the (i) button.
+                    isAttributionEnabled = true
+                }
+                map.setStyle(Style.Builder().fromUri(if (dark) STYLE_DARK else STYLE_LIGHT)) { style ->
+                    addRoute(style, stops, palette)
+                    map.moveCamera(CameraUpdateFactory.newCameraPosition(routeCamera(map, stops, fitPadding)))
+                    controller?.attach(map, fitPadding)
+                }
+                if (controller != null) {
+                    map.addOnMapClickListener { latLng ->
+                        val p = map.projection.toScreenLocation(latLng)
+                        val box = RectF(p.x - tapRadius, p.y - tapRadius, p.x + tapRadius, p.y + tapRadius)
+                        val cluster = map.queryRenderedFeatures(box, LAYER_CLUSTERS).firstOrNull()
+                        val source = map.style?.getSourceAs<GeoJsonSource>(SRC_STOPS)
+                        if (cluster != null && source != null) {
+                            val expansion = source.getClusterExpansionZoom(cluster)
+                            if (expansion > CLUSTER_MAX_ZOOM) {
+                                // Stops at the same spot (a return to a hub, or two vague "London"s)
+                                // never come apart: each tap selects the next of them instead.
+                                val inBubble = source.getClusterLeaves(cluster, 100, 0).features().orEmpty()
+                                    .mapNotNull { it.getNumberProperty(PROP_INDEX)?.toInt() }
+                                    .sortedDescending()
+                                if (inBubble.isNotEmpty()) {
+                                    val next = inBubble.indexOf(controller.selected) + 1
+                                    controller.select(inBubble[next % inBubble.size], move = false)
+                                }
+                            } else {
+                                // Zoom in until the bubble's stops come apart.
+                                val centre = (cluster.geometry() as? Point)?.toLatLng()
+                                if (centre != null) {
+                                    map.animateCamera(CameraUpdateFactory.newLatLngZoom(centre, expansion + 0.5), 700)
+                                }
+                            }
+                            return@addOnMapClickListener true
+                        }
+                        val hit = map.queryRenderedFeatures(box, LAYER_LATEST, LAYER_STOPS)
+                            .firstOrNull()?.getNumberProperty(PROP_INDEX)?.toInt()
+                        if (hit != null) controller.select(hit, move = false)
+                        hit != null
+                    }
+                }
+            }
+            mapView
+        },
+        modifier = modifier,
+    )
+}
+
+private class RoutePalette(val accent: Int, val stopFill: Int, val stopStroke: Int, val text: Int, val selected: Int)
+
+private fun addRoute(style: Style, stops: List<RouteStop>, c: RoutePalette) {
+    val points = stops.map { it.point.toPoint() }
+    val features = points.mapIndexed { i, point ->
+        Feature.fromGeometry(point).apply {
+            addNumberProperty(PROP_INDEX, i)
+            addNumberProperty(PROP_LATEST, if (i == stops.lastIndex) 1 else 0)
+        }
+    }
+
+    style.addSource(GeoJsonSource(SRC_LINE, FeatureCollection.fromFeatures(
+        if (points.size > 1) listOf(Feature.fromGeometry(LineString.fromLngLats(points))) else emptyList(),
+    )))
+    style.addSource(GeoJsonSource(
+        SRC_STOPS, FeatureCollection.fromFeatures(features),
+        GeoJsonOptions()
+            .withCluster(true)
+            .withClusterRadius(CLUSTER_RADIUS)
+            .withClusterMaxZoom(CLUSTER_MAX_ZOOM)
+            // A bubble holding the latest stop is drawn in the status colour.
+            .withClusterProperty(PROP_LATEST, max(accumulated(), get(PROP_LATEST)), get(PROP_LATEST)),
+    ))
+
+    val isCluster = has("point_count")
+    val holdsLatest = gt(get(PROP_LATEST), literal(0))
+    val white = android.graphics.Color.WHITE
+    fun latestOr(latest: Int, other: Int) = switchCase(holdsLatest, color(latest), color(other))
+
+    style.addLayer(LineLayer("courier-line", SRC_LINE).withProperties(
+        lineColor(c.accent), lineWidth(3f), lineOpacity(0.8f), lineDasharray(arrayOf(2f, 1.5f)),
+        lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND),
+    ))
+    style.addLayer(CircleLayer(LAYER_STOPS, SRC_STOPS).withFilter(all(not(isCluster), not(holdsLatest))).withProperties(
+        circleRadius(5f), circleColor(c.stopFill), circleStrokeColor(c.stopStroke), circleStrokeWidth(2f),
+    ))
+    style.addLayer(CircleLayer("courier-latest-halo", SRC_STOPS).withFilter(holdsLatest).withProperties(
+        circleRadius(switchCase(isCluster, literal(18f), literal(14f))), circleColor(c.accent), circleOpacity(0.25f),
+    ))
+    style.addLayer(CircleLayer(LAYER_LATEST, SRC_STOPS).withFilter(all(not(isCluster), holdsLatest)).withProperties(
+        circleRadius(7.5f), circleColor(c.accent), circleStrokeColor(white), circleStrokeWidth(2.5f),
+    ))
+    style.addLayer(CircleLayer(LAYER_CLUSTERS, SRC_STOPS).withFilter(isCluster).withProperties(
+        circleRadius(11f),
+        circleColor(latestOr(c.accent, c.stopFill)),
+        circleStrokeColor(latestOr(white, c.stopStroke)),
+        circleStrokeWidth(2f),
+    ))
+    style.addLayer(SymbolLayer("courier-cluster-count", SRC_STOPS).withFilter(isCluster).withProperties(
+        textField(get("point_count_abbreviated")),
+        textFont(arrayOf("Noto Sans Bold")),
+        textSize(12f),
+        textColor(latestOr(white, c.text)),
+        textAllowOverlap(true),
+        textIgnorePlacement(true),
+    ))
+    // A ring around the stop shown in the full-screen card; empty until the controller picks one.
+    style.addSource(GeoJsonSource(SRC_SELECTED, FeatureCollection.fromFeatures(emptyList())))
+    style.addLayer(CircleLayer("courier-selected", SRC_SELECTED).withProperties(
+        circleRadius(15f), circleOpacity(0f), circleStrokeColor(c.selected), circleStrokeWidth(2.5f),
+    ))
+}
+
+/** The camera that fits the whole route, without zooming in to street level for nearby scans. */
+private fun routeCamera(map: MapLibreMap, stops: List<RouteStop>, padding: IntArray): CameraPosition {
+    val latLngs = stops.map { it.point.toLatLng() }
+    if (latLngs.size == 1) return CameraPosition.Builder().target(latLngs[0]).zoom(STOP_ZOOM).build()
+    val bounds = LatLngBounds.Builder().includes(latLngs).build()
+    val fitted = map.getCameraForLatLngBounds(bounds, padding)
+        ?: return CameraPosition.Builder().target(bounds.center).zoom(WORLD_ZOOM).build()
+    return if (fitted.zoom > MAX_FIT_ZOOM) CameraPosition.Builder(fitted).zoom(MAX_FIT_ZOOM).build() else fitted
+}
+
+private fun GeoPoint.toLatLng() = LatLng(lat, lon)
+private fun GeoPoint.toPoint(): Point = Point.fromLngLat(lon, lat)
+private fun Point.toLatLng() = LatLng(latitude(), longitude())
+
+/** Passes the screen's lifecycle on to the MapView, and tears it down when it leaves the screen. */
+@Composable
+private fun MapLifecycle(mapView: MapView) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, mapView) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> mapView.onStart()
+                Lifecycle.Event.ON_RESUME -> mapView.onResume()
+                Lifecycle.Event.ON_PAUSE -> mapView.onPause()
+                Lifecycle.Event.ON_STOP -> mapView.onStop()
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) mapView.onPause()
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) mapView.onStop()
+            mapView.onDestroy()
+        }
+    }
+}

@@ -1,0 +1,258 @@
+package com.ricmakepeace.courier.data
+
+import android.content.Context
+import androidx.core.content.edit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.File
+
+/** A saved copy of Parcel's list; null when the file is missing or unreadable. Call off the main thread. */
+internal fun readDeliveriesFile(file: File): List<Delivery>? =
+    if (!file.exists()) null else runCatching { parseDeliveries(file.readText()) }.getOrNull()
+
+/** Writes via a temporary file so a crash mid-write never leaves a half-written file. Call off the main thread. */
+internal fun writeFileAtomically(target: File, text: String) {
+    val tmp = File(target.parentFile, target.name + ".tmp")
+    tmp.writeText(text)
+    if (!tmp.renameTo(target)) {
+        target.writeText(text)
+        tmp.delete()
+    }
+}
+
+data class RefreshResult(val previous: List<Delivery>?, val current: List<Delivery>)
+
+/**
+ * Single source of truth for the API key, the cached deliveries and Parcel's rate limits
+ * (20 reads an hour, 20 additions a day; failed calls count too). Shared by the UI and the
+ * background worker so they never spend the same budget twice.
+ */
+class DeliveryRepository private constructor(context: Context) {
+
+    private val prefs = context.getSharedPreferences("courier", Context.MODE_PRIVATE)
+    private val deliveriesFile = File(context.filesDir, "deliveries.json")
+    private val carriersFile = File(context.filesDir, "carriers.json")
+    private val mutex = Mutex()
+
+    var apiKey: String?
+        get() = prefs.getString(KEY_API, null)?.takeIf { it.isNotBlank() }
+        set(value) = prefs.edit {
+            if (value.isNullOrBlank()) remove(KEY_API) else putString(KEY_API, value.trim())
+        }
+
+    var notificationsEnabled: Boolean
+        get() = prefs.getBoolean(KEY_NOTIFY, true)
+        set(value) = prefs.edit { putBoolean(KEY_NOTIFY, value) }
+
+    val lastUpdated: Long get() = prefs.getLong(KEY_LAST_UPDATED, 0)
+
+    /** Last call to Parcel's list, successful or not (0 = never). */
+    val lastAttempt: Long get() = prefs.getLong(KEY_LAST_ATTEMPT, 0)
+
+    var refreshSettings: RefreshSettings
+        get() = RefreshSettings(
+            interval = RefreshInterval.entries.firstOrNull { it.name == prefs.getString(KEY_INTERVAL, null) }
+                ?: RefreshInterval.MINUTES_15,
+            dailyMinuteOfDay = prefs.getInt(KEY_DAILY_TIME, 8 * 60),
+            smart = prefs.getBoolean(KEY_SMART, false),
+        )
+        set(value) = prefs.edit {
+            putString(KEY_INTERVAL, value.interval.name)
+            putInt(KEY_DAILY_TIME, value.dailyMinuteOfDay)
+            putBoolean(KEY_SMART, value.smart)
+        }
+
+    var notificationSettings: NotificationSettings
+        get() = NotificationSettings(
+            level = NotifyLevel.entries.firstOrNull { it.name == prefs.getString(KEY_NOTIFY_LEVEL, null) }
+                ?: NotifyLevel.STATUS,
+            liveUpdates = prefs.getBoolean(KEY_LIVE, true),
+            quietHours = prefs.getBoolean(KEY_QUIET, false),
+            quietStart = prefs.getInt(KEY_QUIET_START, 22 * 60),
+            quietEnd = prefs.getInt(KEY_QUIET_END, 7 * 60),
+        )
+        set(value) = prefs.edit {
+            putString(KEY_NOTIFY_LEVEL, value.level.name)
+            putBoolean(KEY_LIVE, value.liveUpdates)
+            putBoolean(KEY_QUIET, value.quietHours)
+            putInt(KEY_QUIET_START, value.quietStart)
+            putInt(KEY_QUIET_END, value.quietEnd)
+        }
+
+    /** Deliveries the user muted from a notification or the detail screen. */
+    val mutedDeliveries: Set<String> get() = idSet(KEY_MUTED)
+
+    fun setMuted(id: String, muted: Boolean) = updateIdSet(KEY_MUTED) { if (muted) it + id else it - id }
+
+    /** Deliveries whose live card the user swiped away or stopped; Google asks apps not to re-post them. */
+    val liveDismissed: Set<String> get() = idSet(KEY_LIVE_DISMISSED)
+
+    fun dismissLive(id: String) = updateIdSet(KEY_LIVE_DISMISSED) { it + id }
+
+    /** Forget mutes and dismissals for deliveries that have left Parcel's list. */
+    fun pruneNotificationState(currentIds: Set<String>) {
+        updateIdSet(KEY_MUTED) { it intersect currentIds }
+        updateIdSet(KEY_LIVE_DISMISSED) { it intersect currentIds }
+    }
+
+    @Synchronized
+    private fun idSet(key: String): Set<String> = prefs.getStringSet(key, null)?.toSet().orEmpty()
+
+    @Synchronized
+    private fun updateIdSet(key: String, change: (Set<String>) -> Set<String>) {
+        val before = idSet(key)
+        val after = change(before)
+        if (after != before) prefs.edit { putStringSet(key, after.toSet()) }
+    }
+
+    /** Carrier names from the saved list only (never fetches), for notifications. */
+    fun cachedCarrierNames(): Map<String, String> =
+        if (!carriersFile.exists()) emptyMap()
+        else runCatching { parseCarriers(carriersFile.readText()).associate { it.code to it.name } }.getOrDefault(emptyMap())
+
+    /** When the background check is planned for (0 = none), shown in Settings. */
+    var nextCheckAt: Long
+        get() = prefs.getLong(KEY_NEXT_CHECK, 0)
+        set(value) = prefs.edit { putLong(KEY_NEXT_CHECK, value) }
+
+    fun readsUsedThisHour(): Int = recent(KEY_READS, HOUR).size
+
+    fun addsLeftToday(): Int = (ADD_LIMIT - recent(KEY_ADDS, DAY).size).coerceAtLeast(0)
+
+    private fun minutesUntilReadAvailable(): Long {
+        val oldest = recent(KEY_READS, HOUR).minOrNull() ?: return 0
+        return ((oldest + HOUR - System.currentTimeMillis()) / 60_000 + 1).coerceAtLeast(1)
+    }
+
+    suspend fun cachedDeliveries(): List<Delivery>? = withContext(Dispatchers.IO) { readDeliveriesFile(deliveriesFile) }
+
+    /**
+     * @param force ignore [minAgeMs] (pull to refresh).
+     * @param reserve reads to leave untouched for the user; when set, a full budget skips quietly.
+     * @return null when skipped.
+     */
+    suspend fun refresh(force: Boolean, reserve: Int = 0, minAgeMs: Long = 5 * MINUTE): RefreshResult? =
+        // Off the main thread: saving, parsing and writing all touch the disk.
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                val key = apiKey ?: throw ApiException("Add your Parcel API key in Settings.")
+                if (!force && System.currentTimeMillis() - lastUpdated < minAgeMs) return@withContext null
+                if (readsUsedThisHour() >= READ_LIMIT - reserve) {
+                    if (reserve > 0) return@withContext null
+                    throw ApiException(
+                        "Parcel allows 20 refreshes an hour. Try again in ${minutesUntilReadAvailable()} min.",
+                        rateLimited = true,
+                    )
+                }
+                record(KEY_READS)
+                prefs.edit { putLong(KEY_LAST_ATTEMPT, System.currentTimeMillis()) }
+                val previous = cachedDeliveries()
+                val json = ParcelApi.fetchDeliveriesJson(key)
+                val current = parseDeliveries(json)
+                writeFileAtomically(deliveriesFile, json)
+                prefs.edit { putLong(KEY_LAST_UPDATED, System.currentTimeMillis()) }
+                RefreshResult(previous, current)
+            }
+        }
+
+    /**
+     * Saves a new key. A key for a different account starts from an empty list, so the old
+     * account's deliveries never show (or get compared for notifications) under the new one.
+     * Waits for any refresh in progress, so it can't write old data afterwards.
+     * @return true when the key changed.
+     */
+    suspend fun replaceApiKey(newKey: String): Boolean = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val changed = newKey.trim() != apiKey
+            apiKey = newKey
+            if (changed) clearDeliveries()
+            changed
+        }
+    }
+
+    private fun clearDeliveries() {
+        deliveriesFile.delete()
+        prefs.edit { remove(KEY_LAST_UPDATED); remove(KEY_LAST_ATTEMPT) }
+    }
+
+    suspend fun addDelivery(delivery: NewDelivery) {
+        val key = apiKey ?: throw ApiException("Add your Parcel API key in Settings.")
+        if (addsLeftToday() <= 0) {
+            throw ApiException("Parcel allows 20 new deliveries a day. Add this one on your Mac, or try tomorrow.")
+        }
+        record(KEY_ADDS)
+        ParcelApi.addDelivery(key, delivery)
+    }
+
+    /** Carrier list is public and changes daily at most, so cache it for a day. */
+    suspend fun carriers(forceReload: Boolean = false): List<Carrier> = withContext(Dispatchers.IO) {
+        val stale = !carriersFile.exists() ||
+            System.currentTimeMillis() - carriersFile.lastModified() > DAY
+        if (stale || forceReload) {
+            runCatching {
+                val json = ParcelApi.fetchCarriersJson()
+                parseCarriers(json) // validate before saving
+                writeFileAtomically(carriersFile, json)
+            }
+        }
+        if (carriersFile.exists()) runCatching { parseCarriers(carriersFile.readText()) }.getOrDefault(emptyList())
+        else emptyList()
+    }
+
+    suspend fun signOut() = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            apiKey = null
+            clearDeliveries()
+        }
+    }
+
+    @Synchronized
+    private fun recent(key: String, window: Long): List<Long> {
+        val cutoff = System.currentTimeMillis() - window
+        return prefs.getString(key, "").orEmpty().split(',')
+            .mapNotNull { it.toLongOrNull() }
+            .filter { it > cutoff }
+    }
+
+    @Synchronized
+    private fun record(key: String) {
+        val window = if (key == KEY_ADDS) DAY else HOUR
+        val times = recent(key, window) + System.currentTimeMillis()
+        prefs.edit(commit = true) { putString(key, times.joinToString(",")) }
+    }
+
+    companion object {
+        const val READ_LIMIT = 20
+        const val ADD_LIMIT = 20
+        private const val MINUTE = 60_000L
+        private const val HOUR = 60 * MINUTE
+        private const val DAY = 24 * HOUR
+
+        private const val KEY_API = "api_key"
+        private const val KEY_NOTIFY = "notifications"
+        private const val KEY_LAST_UPDATED = "last_updated"
+        private const val KEY_LAST_ATTEMPT = "last_attempt"
+        private const val KEY_READS = "read_times"
+        private const val KEY_ADDS = "add_times"
+        private const val KEY_INTERVAL = "refresh_interval"
+        private const val KEY_DAILY_TIME = "refresh_daily_time"
+        private const val KEY_SMART = "refresh_smart"
+        private const val KEY_NEXT_CHECK = "next_check_at"
+        private const val KEY_NOTIFY_LEVEL = "notify_level"
+        private const val KEY_LIVE = "live_updates"
+        private const val KEY_QUIET = "quiet_hours"
+        private const val KEY_QUIET_START = "quiet_start"
+        private const val KEY_QUIET_END = "quiet_end"
+        private const val KEY_MUTED = "muted_deliveries"
+        private const val KEY_LIVE_DISMISSED = "live_dismissed"
+
+        @Volatile private var instance: DeliveryRepository? = null
+
+        fun get(context: Context): DeliveryRepository =
+            instance ?: synchronized(this) {
+                instance ?: DeliveryRepository(context.applicationContext).also { instance = it }
+            }
+    }
+}
