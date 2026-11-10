@@ -56,6 +56,8 @@ data class UiState(
     val aiAvailable: Boolean = false,
     /** Switched on and still asking AICore. */
     val aiChecking: Boolean = false,
+    /** Why the AI isn't ready, when switched on but unavailable (shown in Settings). */
+    val aiProblem: String? = null,
 ) {
     /** What the screens show: any demo deliveries, then Parcel's. Worked out once per state. */
     val visibleDeliveries: List<Delivery> = if (demoDeliveries.isEmpty()) deliveries else demoDeliveries + deliveries
@@ -299,19 +301,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         repo.onDeviceAiEnabled = enabled
         _state.update { it.copy(aiEnabled = enabled) }
         if (!enabled) clearAiSuggestion()
-        checkAi()
+        // Switching it on is the user's retry: forget earlier failures and ask AICore afresh.
+        checkAi(fresh = enabled)
     }
 
     /** Asks AICore (only when switched on) whether Gemini Nano is ready, for [UiState.aiAvailable]. */
-    private fun checkAi() {
+    private fun checkAi(fresh: Boolean = false) {
         if (!repo.onDeviceAiEnabled) {
-            _state.update { it.copy(aiAvailable = false, aiChecking = false) }
+            _state.update { it.copy(aiAvailable = false, aiChecking = false, aiProblem = null) }
             return
         }
         _state.update { it.copy(aiChecking = true) }
         viewModelScope.launch {
+            if (fresh) ai.reset()
             val ready = ai.isAvailable()
-            _state.update { it.copy(aiAvailable = ready && repo.onDeviceAiEnabled, aiChecking = false) }
+            _state.update {
+                it.copy(aiAvailable = ready && repo.onDeviceAiEnabled, aiChecking = false, aiProblem = if (ready) null else ai.problem)
+            }
         }
     }
 

@@ -1,5 +1,6 @@
 package com.ricmakepeace.courier.data
 
+import android.util.Log
 import com.google.mlkit.genai.common.FeatureStatus
 import com.google.mlkit.genai.prompt.Generation
 import com.google.mlkit.genai.prompt.GenerativeModel
@@ -62,6 +63,8 @@ data class ExtractedDelivery(
  *   check. "Downloadable" or "downloading" is asked again after [RECHECK_MS].
  * - Each request has a hard time limit, and [MAX_FAILURES] failures in a row also trip the breaker.
  *   Requests run one at a time (the model handles one anyway).
+ * - [reset] (the user switching it on again) clears the breaker for a fresh check, and [problem]
+ *   says why the last check failed, for Settings.
  */
 class OnDeviceAi internal constructor(
     private val enabled: () -> Boolean,
@@ -69,6 +72,7 @@ class OnDeviceAi internal constructor(
     private val statusTimeoutMs: Long = STATUS_TIMEOUT_MS,
     private val generateTimeoutMs: Long = GENERATE_TIMEOUT_MS,
     private val now: () -> Long = System::currentTimeMillis,
+    private val log: (String) -> Unit = { Log.w(TAG, it) },
 ) {
     /** Calls into the SDK run here, so a stuck call can be abandoned at the time limit. */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -83,6 +87,21 @@ class OnDeviceAi internal constructor(
 
     /** True once the circuit breaker has switched the AI off for this process. */
     val isTripped: Boolean get() = tripped
+
+    /** Why the last availability check said no, in plain words; null if it said yes or hasn't run. */
+    @Volatile var problem: String? = null
+        private set
+
+    /** Forgets earlier failures so the next [isAvailable] asks AICore again. For the user's own retry. */
+    suspend fun reset() {
+        statusLock.withLock {
+            tripped = false
+            ready = false
+            notReadyUntil = 0
+            problem = null
+        }
+        generateLock.withLock { failures = 0 }
+    }
 
     /** True only when the user turned it on and AICore says Gemini Nano is ready on this phone. */
     suspend fun isAvailable(): Boolean {
@@ -99,7 +118,17 @@ class OnDeviceAi internal constructor(
     }
 
     private suspend fun probe(): Boolean {
-        val status = guarded(statusTimeoutMs) { engineOrNull()?.checkStatus() }
+        var failure: String? = null
+        val status = guarded(statusTimeoutMs, onFail = { failure = it }) { engineOrNull()?.checkStatus() }
+        problem = when (status) {
+            FeatureStatus.AVAILABLE -> null
+            FeatureStatus.DOWNLOADABLE -> "the Gemini Nano model isn't downloaded on this phone yet"
+            FeatureStatus.DOWNLOADING -> "the Gemini Nano model is still downloading"
+            FeatureStatus.UNAVAILABLE -> "AICore says Gemini Nano isn't available to apps on this phone"
+            null -> failure ?: "AICore gave no answer"
+            else -> "AICore gave an unexpected answer ($status)"
+        }
+        problem?.let { log("Not using on-device AI: $it") }
         when (status) {
             FeatureStatus.AVAILABLE -> ready = true
             // Another app may fetch the model later; look again then, but never start a download.
@@ -135,7 +164,9 @@ class OnDeviceAi internal constructor(
         if (!isAvailable()) return null
         return generateLock.withLock {
             if (tripped) return@withLock null
-            val answer = guarded(generateTimeoutMs) { engineOrNull()?.generate(prompt) }
+            val answer = guarded(generateTimeoutMs, onFail = { log("On-device AI request failed: $it") }) {
+                engineOrNull()?.generate(prompt)
+            }
             if (answer == null) {
                 if (++failures >= MAX_FAILURES) tripped = true
             } else {
@@ -152,17 +183,22 @@ class OnDeviceAi internal constructor(
      * Errors such as NoClassDefFoundError on phones without AICore) becomes null, and an Error
      * trips the breaker at once. Only the caller's own cancellation is passed on.
      */
-    private suspend fun <T> guarded(timeoutMs: Long, block: suspend () -> T?): T? {
+    private suspend fun <T> guarded(timeoutMs: Long, onFail: (String) -> Unit, block: suspend () -> T?): T? {
         val work = scope.async { block() }
         return try {
-            withTimeoutOrNull(timeoutMs) { work.await() }
+            withTimeoutOrNull(timeoutMs) { work.await() }.also {
+                if (it == null) onFail(if (work.isActive) "AICore didn't answer within ${timeoutMs / 1000.0} s" else "AICore gave no answer")
+            }
         } catch (e: CancellationException) {
             currentCoroutineContext().ensureActive() // the caller was cancelled: pass it on
+            onFail("the AICore call was cancelled")
             null // only the SDK's own call was cancelled: just a failure
         } catch (e: Error) {
             tripped = true
+            onFail("AICore error: $e")
             null
         } catch (t: Throwable) {
+            onFail("AICore error: $t")
             null
         } finally {
             work.cancel() // abandons a call that ran past the limit
@@ -170,6 +206,7 @@ class OnDeviceAi internal constructor(
     }
 
     companion object {
+        private const val TAG = "OnDeviceAi"
         internal const val STATUS_TIMEOUT_MS = 1_500L
         internal const val GENERATE_TIMEOUT_MS = 6_000L
         internal const val RECHECK_MS = 30 * 60_000L

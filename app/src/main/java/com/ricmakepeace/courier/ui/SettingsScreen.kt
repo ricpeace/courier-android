@@ -83,6 +83,7 @@ fun SettingsScreen(
     aiEnabled: Boolean,
     aiAvailable: Boolean,
     aiChecking: Boolean,
+    aiProblem: String?,
     onToggleAi: (Boolean) -> Unit,
 ) {
     val uri = LocalUriHandler.current
@@ -181,7 +182,8 @@ fun SettingsScreen(
                     !aiEnabled -> "Uses Gemini Nano on this phone, if it has it. Nothing is sent anywhere. Off by default."
                     aiChecking -> "Checking whether this phone has Gemini Nano…"
                     aiAvailable -> "Ready. Runs on this phone only; nothing is sent anywhere. Answers may be wrong, so check them."
-                    else -> "Gemini Nano isn't ready on this phone, so Courier works as it does with this off."
+                    else -> "Gemini Nano isn't ready on this phone" + (aiProblem?.let { " ($it)" } ?: "") +
+                        ", so Courier works as it does with this off. Switch it off and on to check again."
                 },
             )
 

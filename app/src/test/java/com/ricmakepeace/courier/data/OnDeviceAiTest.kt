@@ -63,6 +63,7 @@ class OnDeviceAiTest {
         statusTimeoutMs = 200,
         generateTimeoutMs = 200,
         now = now,
+        log = {},
     )
 
     private suspend fun assertAllNull(ai: OnDeviceAi) {
@@ -135,6 +136,32 @@ class OnDeviceAiTest {
         status = FeatureStatus.AVAILABLE
         clock += OnDeviceAi.RECHECK_MS + 1
         assertTrue(ai.isAvailable())
+        assertEquals(2, engine.statusCalls)
+    }
+
+    @Test fun problemSaysWhy() = runBlocking {
+        val missing = ai(FakeEngine(status = { FeatureStatus.DOWNLOADABLE }))
+        assertFalse(missing.isAvailable())
+        assertTrue(missing.problem!!.contains("isn't downloaded"))
+        val slow = ai(FakeEngine(status = { awaitCancellation() }))
+        assertFalse(slow.isAvailable())
+        assertTrue(slow.problem!!.contains("didn't answer"))
+        val broken = ai(FakeEngine(status = { throw IllegalStateException("bind failed") }))
+        assertFalse(broken.isAvailable())
+        assertTrue(broken.problem!!.contains("bind failed"))
+    }
+
+    @Test fun resetAllowsAFreshCheck() = runBlocking {
+        var status = FeatureStatus.UNAVAILABLE
+        val engine = FakeEngine(status = { status })
+        val ai = ai(engine)
+        assertFalse(ai.isAvailable())
+        assertTrue(ai.isTripped)
+        status = FeatureStatus.AVAILABLE
+        assertFalse(ai.isAvailable()) // still tripped
+        ai.reset()
+        assertTrue(ai.isAvailable())
+        assertNull(ai.problem)
         assertEquals(2, engine.statusCalls)
     }
 
