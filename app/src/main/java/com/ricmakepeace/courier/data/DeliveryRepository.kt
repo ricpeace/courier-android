@@ -1,6 +1,7 @@
 package com.ricmakepeace.courier.data
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.core.content.edit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -28,12 +29,18 @@ data class RefreshResult(val previous: List<Delivery>?, val current: List<Delive
  * Single source of truth for the API key, the cached deliveries and Parcel's rate limits
  * (20 reads an hour, 20 additions a day; failed calls count too). Shared by the UI and the
  * background worker so they never spend the same budget twice.
+ *
+ * Production code uses [get]; tests build one directly with fakes for storage, network and time.
  */
-class DeliveryRepository private constructor(context: Context) {
+class DeliveryRepository internal constructor(
+    private val prefs: SharedPreferences,
+    filesDir: File,
+    private val client: ParcelClient = ParcelApi,
+    private val clock: Clock = Clock.SYSTEM,
+) {
 
-    private val prefs = context.getSharedPreferences("courier", Context.MODE_PRIVATE)
-    private val deliveriesFile = File(context.filesDir, "deliveries.json")
-    private val carriersFile = File(context.filesDir, "carriers.json")
+    private val deliveriesFile = File(filesDir, "deliveries.json")
+    private val carriersFile = File(filesDir, "carriers.json")
     private val mutex = Mutex()
 
     var apiKey: String?
@@ -123,7 +130,7 @@ class DeliveryRepository private constructor(context: Context) {
 
     private fun minutesUntilReadAvailable(): Long {
         val oldest = recent(KEY_READS, HOUR).minOrNull() ?: return 0
-        return ((oldest + HOUR - System.currentTimeMillis()) / 60_000 + 1).coerceAtLeast(1)
+        return ((oldest + HOUR - clock.nowMillis()) / 60_000 + 1).coerceAtLeast(1)
     }
 
     suspend fun cachedDeliveries(): List<Delivery>? = withContext(Dispatchers.IO) { readDeliveriesFile(deliveriesFile) }
@@ -138,7 +145,7 @@ class DeliveryRepository private constructor(context: Context) {
         withContext(Dispatchers.IO) {
             mutex.withLock {
                 val key = apiKey ?: throw ApiException("Add your Parcel API key in Settings.")
-                if (!force && System.currentTimeMillis() - lastUpdated < minAgeMs) return@withContext null
+                if (!force && clock.nowMillis() - lastUpdated < minAgeMs) return@withContext null
                 if (readsUsedThisHour() >= READ_LIMIT - reserve) {
                     if (reserve > 0) return@withContext null
                     throw ApiException(
@@ -147,12 +154,12 @@ class DeliveryRepository private constructor(context: Context) {
                     )
                 }
                 record(KEY_READS)
-                prefs.edit { putLong(KEY_LAST_ATTEMPT, System.currentTimeMillis()) }
+                prefs.edit { putLong(KEY_LAST_ATTEMPT, clock.nowMillis()) }
                 val previous = cachedDeliveries()
-                val json = ParcelApi.fetchDeliveriesJson(key)
+                val json = client.fetchDeliveriesJson(key)
                 val current = parseDeliveries(json)
                 writeFileAtomically(deliveriesFile, json)
-                prefs.edit { putLong(KEY_LAST_UPDATED, System.currentTimeMillis()) }
+                prefs.edit { putLong(KEY_LAST_UPDATED, clock.nowMillis()) }
                 RefreshResult(previous, current)
             }
         }
@@ -185,17 +192,17 @@ class DeliveryRepository private constructor(context: Context) {
                 throw ApiException("Parcel allows 20 new deliveries a day. Add this one on your Mac, or try tomorrow.")
             }
             record(KEY_ADDS)
-            ParcelApi.addDelivery(key, delivery)
+            client.addDelivery(key, delivery)
         }
     }
 
     /** Carrier list is public and changes daily at most, so cache it for a day. */
     suspend fun carriers(forceReload: Boolean = false): List<Carrier> = withContext(Dispatchers.IO) {
         val stale = !carriersFile.exists() ||
-            System.currentTimeMillis() - carriersFile.lastModified() > DAY
+            clock.nowMillis() - carriersFile.lastModified() > DAY
         if (stale || forceReload) {
             runCatching {
-                val json = ParcelApi.fetchCarriersJson()
+                val json = client.fetchCarriersJson()
                 parseCarriers(json) // validate before saving
                 writeFileAtomically(carriersFile, json)
             }
@@ -213,7 +220,7 @@ class DeliveryRepository private constructor(context: Context) {
 
     @Synchronized
     private fun recent(key: String, window: Long): List<Long> {
-        val cutoff = System.currentTimeMillis() - window
+        val cutoff = clock.nowMillis() - window
         return prefs.getString(key, "").orEmpty().split(',')
             .mapNotNull { it.toLongOrNull() }
             .filter { it > cutoff }
@@ -222,7 +229,7 @@ class DeliveryRepository private constructor(context: Context) {
     @Synchronized
     private fun record(key: String) {
         val window = if (key == KEY_ADDS) DAY else HOUR
-        val times = recent(key, window) + System.currentTimeMillis()
+        val times = recent(key, window) + clock.nowMillis()
         // apply() updates the in-memory copy at once, so the next check in this process sees it.
         prefs.edit { putString(key, times.joinToString(",")) }
     }
@@ -256,7 +263,9 @@ class DeliveryRepository private constructor(context: Context) {
 
         fun get(context: Context): DeliveryRepository =
             instance ?: synchronized(this) {
-                instance ?: DeliveryRepository(context.applicationContext).also { instance = it }
+                instance ?: context.applicationContext.let { app ->
+                    DeliveryRepository(app.getSharedPreferences("courier", Context.MODE_PRIVATE), app.filesDir)
+                }.also { instance = it }
             }
     }
 }

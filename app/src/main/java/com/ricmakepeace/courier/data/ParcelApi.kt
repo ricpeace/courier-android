@@ -10,18 +10,25 @@ import java.net.URL
 
 class ApiException(message: String, val rateLimited: Boolean = false) : Exception(message)
 
+/** The calls the app makes to Parcel; an interface so tests can stand in for the network. */
+interface ParcelClient {
+    /** The raw JSON, so it can be cached as-is. */
+    suspend fun fetchDeliveriesJson(apiKey: String): String
+    suspend fun addDelivery(apiKey: String, d: NewDelivery)
+    suspend fun fetchCarriersJson(): String
+}
+
 /** Thin client for Parcel's official API (premium accounts). */
-object ParcelApi {
+object ParcelApi : ParcelClient {
     private const val BASE = "https://api.parcel.app/external"
 
-    /** Returns the raw JSON so it can be cached as-is. */
-    suspend fun fetchDeliveriesJson(apiKey: String): String = withContext(Dispatchers.IO) {
+    override suspend fun fetchDeliveriesJson(apiKey: String): String = withContext(Dispatchers.IO) {
         val body = request("$BASE/deliveries/?filter_mode=recent", apiKey, postBody = null)
         checkSuccess(body)
         body
     }
 
-    suspend fun addDelivery(apiKey: String, d: NewDelivery) = withContext(Dispatchers.IO) {
+    override suspend fun addDelivery(apiKey: String, d: NewDelivery): Unit = withContext(Dispatchers.IO) {
         val payload = JSONObject().apply {
             put("tracking_number", d.trackingNumber)
             put("carrier_code", d.carrierCode)
@@ -33,7 +40,7 @@ object ParcelApi {
         checkSuccess(request("$BASE/add-delivery/", apiKey, payload.toString()))
     }
 
-    suspend fun fetchCarriersJson(): String = withContext(Dispatchers.IO) {
+    override suspend fun fetchCarriersJson(): String = withContext(Dispatchers.IO) {
         request("$BASE/supported_carriers.json", apiKey = null, postBody = null)
     }
 
