@@ -33,6 +33,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,6 +58,7 @@ import androidx.core.view.WindowCompat
 import com.ricmakepeace.courier.data.Carrier
 import com.ricmakepeace.courier.data.CarrierDetector
 import com.ricmakepeace.courier.data.DeliveryRepository
+import com.ricmakepeace.courier.data.ExtractedDelivery
 import com.ricmakepeace.courier.data.NewDelivery
 import com.ricmakepeace.courier.data.TrackingMatch
 
@@ -69,6 +71,12 @@ fun AddDeliveryScreen(
     /** A tracking number shared from another app; filled in once, then [onPrefillUsed] is called. */
     prefill: TrackingMatch?,
     onPrefillUsed: () -> Unit,
+    /** Details the on-device AI found in shared or copied text (null when it's off or found nothing). */
+    aiSuggestion: ExtractedDelivery?,
+    /** Lets the on-device AI read the copied text behind the paste chip, if it's switched on. */
+    onAskAi: (String) -> Unit,
+    /** The suggestion was used, or the screen closed: drop it and stop any AI work. */
+    onAiDone: () -> Unit,
     onCancel: () -> Unit,
     onRetryCarriers: () -> Unit,
     onSubmit: (NewDelivery) -> Unit,
@@ -98,12 +106,29 @@ fun AddDeliveryScreen(
         }
     }
 
+    // The on-device AI answers a second or two after the format rules. It only fills fields that
+    // are still empty, so it never overwrites the rules' result or anything typed meanwhile.
+    LaunchedEffect(aiSuggestion) {
+        val s = aiSuggestion ?: return@LaunchedEffect
+        if (tracking.isBlank() && s.trackingNumber != null) {
+            fillFrom(TrackingMatch(s.trackingNumber, s.carrierCode))
+        } else if (pickedCode == null && s.carrierCode != null && carriers.any { it.code == s.carrierCode } &&
+            CarrierDetector.guess(tracking, carriers).isEmpty()
+        ) {
+            pickedCode = s.carrierCode
+        }
+        if (description.isBlank()) s.description?.let { description = it }
+        if (postcode.isBlank()) s.postcode?.let { postcode = it }
+        onAiDone()
+    }
+    DisposableEffect(Unit) { onDispose { onAiDone() } }
+
     // Offer a tracking number on the clipboard. Android only lets the focused window read the
     // clipboard, so check whenever the window gains focus (opening the screen, coming back to the app).
     val context = LocalContext.current
     val windowFocused = LocalWindowInfo.current.isWindowFocused
     val clipboard = remember { ClipboardWatcher(context) }
-    var clipMatch by remember { mutableStateOf<TrackingMatch?>(null) }
+    var clipMatch by remember { mutableStateOf<ClipOffer?>(null) }
     LaunchedEffect(windowFocused, tracking.isBlank()) {
         if (windowFocused && tracking.isBlank()) clipboard.newMatch(carriers)?.let { clipMatch = it }
     }
@@ -166,8 +191,8 @@ fun AddDeliveryScreen(
                 val offer = clipMatch?.takeIf { tracking.isBlank() }
                 if (offer != null) {
                     AssistChip(
-                        onClick = { fillFrom(offer); clipMatch = null },
-                        label = { Text("Paste ${offer.trackingNumber}") },
+                        onClick = { fillFrom(offer.match); onAskAi(offer.text); clipMatch = null },
+                        label = { Text("Paste ${offer.match.trackingNumber}") },
                         leadingIcon = { Icon(Icons.Rounded.ContentPaste, null, Modifier.size(AssistChipDefaults.IconSize), tint = MaterialTheme.colorScheme.primary) },
                         colors = AssistChipDefaults.assistChipColors(labelColor = MaterialTheme.colorScheme.primary),
                         modifier = Modifier.padding(top = 8.dp),
@@ -359,6 +384,9 @@ private fun CarrierRow(carrier: Carrier, selected: Boolean, onClick: () -> Unit)
     }
 }
 
+/** A tracking number found on the clipboard, with the copied text it came from. */
+private class ClipOffer(val match: TrackingMatch, val text: String)
+
 /**
  * Reads the clipboard for the paste chip. Android shows a "pasted from your clipboard" notice on
  * each read, so it only reads when the clip has changed since the last look (the description and
@@ -370,7 +398,7 @@ private class ClipboardWatcher(context: Context) {
     private var lastSeen = 0L
 
     /** A tracking number in a clip not looked at before; null otherwise. Only known formats count. */
-    fun newMatch(carriers: List<Carrier>): TrackingMatch? {
+    fun newMatch(carriers: List<Carrier>): ClipOffer? {
         val description = manager?.primaryClipDescription ?: return null
         val stamp = description.timestamp
         if (stamp == lastSeen) return null
@@ -384,5 +412,6 @@ private class ClipboardWatcher(context: Context) {
         // A lone code with no known format could be anything (a password, a voucher), so don't offer it.
         return CarrierDetector.extractFromText(text, carriers)
             ?.takeIf { CarrierDetector.guess(it.trackingNumber).isNotEmpty() }
+            ?.let { ClipOffer(it, text) }
     }
 }

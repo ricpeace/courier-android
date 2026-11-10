@@ -42,6 +42,7 @@ class PlaceLookup private constructor(context: Context) {
     private val mutex = Mutex()
     private var cache: MutableMap<String, Entry>? = null
     private val parallel = Semaphore(4)
+    private val ai = OnDeviceAi.get(DeliveryRepository.get(appContext))
 
     /** Possible coordinates for each name, best first; empty where nothing is known (yet). */
     suspend fun lookUp(names: List<String>): Map<String, List<GeoPoint>> {
@@ -66,7 +67,7 @@ class PlaceLookup private constructor(context: Context) {
                         parallel.withPermit { runCatching { name to geocode(geocoder, name) }.getOrNull() }
                     }
                 }.awaitAll().filterNotNull()
-            }
+            }.let { retryWithAi(geocoder, it, names) }
             if (results.isNotEmpty()) mutex.withLock {
                 val known = loadedCache()
                 for ((name, points) in results) known[name] = if (points.isEmpty()) Missed(now) else Found(points, now)
@@ -84,6 +85,28 @@ class PlaceLookup private constructor(context: Context) {
                 found?.points.orEmpty()
             }
         }
+    }
+
+    /**
+     * Names the geocoder couldn't place ("LANGLEY HWDC") get one more try under the town the
+     * on-device AI suggests, if the user turned it on and the phone has it. Otherwise this returns
+     * straight away: [OnDeviceAi.isAvailable] is false without asking anything.
+     */
+    private suspend fun retryWithAi(
+        geocoder: Geocoder,
+        results: List<Pair<String, List<GeoPoint>>>,
+        names: List<String>,
+    ): List<Pair<String, List<GeoPoint>>> {
+        val missed = results.filter { it.second.isEmpty() }.map { it.first }.take(MAX_AI_RETRIES)
+        if (missed.isEmpty() || !ai.isAvailable()) return results
+        val found = HashMap<String, List<GeoPoint>>()
+        for (name in missed) {
+            val i = names.indexOf(name)
+            val adjacent = if (i < 0) emptyList() else names.subList((i - 2).coerceAtLeast(0), i) + names.subList(i + 1, (i + 3).coerceAtMost(names.size))
+            val better = ai.normalizeHubLocation(name, adjacent) ?: continue
+            runCatching { geocode(geocoder, better) }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { found[name] = it }
+        }
+        return if (found.isEmpty()) results else results.map { (name, points) -> name to (found[name] ?: points) }
     }
 
     private suspend fun loadedCache(): MutableMap<String, Entry> =
@@ -147,6 +170,8 @@ class PlaceLookup private constructor(context: Context) {
 
     companion object {
         private const val MAX_RESULTS = 5
+        /** At most this many unplaced names per lookup are passed to the on-device AI (each takes a second or two). */
+        private const val MAX_AI_RETRIES = 5
         private const val MISS_RETRY_MS = 3 * 24 * 60 * 60 * 1000L
         internal const val MAX_CACHE_ENTRIES = 500
 

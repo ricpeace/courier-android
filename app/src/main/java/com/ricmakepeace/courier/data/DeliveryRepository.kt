@@ -53,6 +53,11 @@ class DeliveryRepository internal constructor(
         get() = prefs.getBoolean(KEY_NOTIFY, true)
         set(value) = prefs.edit { putBoolean(KEY_NOTIFY, value) }
 
+    /** On-device AI (Gemini Nano) helpers: off unless the user turns them on in Settings. See [OnDeviceAi]. */
+    var onDeviceAiEnabled: Boolean
+        get() = prefs.getBoolean(KEY_ON_DEVICE_AI, false)
+        set(value) = prefs.edit { putBoolean(KEY_ON_DEVICE_AI, value) }
+
     val lastUpdated: Long get() = prefs.getLong(KEY_LAST_UPDATED, 0)
 
     /** Last call to Parcel's list, successful or not (0 = never). */
@@ -289,6 +294,7 @@ class DeliveryRepository internal constructor(
         private const val KEY_QUIET_END = "quiet_end"
         private const val KEY_MUTED = "muted_deliveries"
         private const val KEY_LIVE_DISMISSED = "live_dismissed"
+        private const val KEY_ON_DEVICE_AI = "on_device_ai"
 
         @Volatile private var instance: DeliveryRepository? = null
 

@@ -1,0 +1,296 @@
+package com.ricmakepeace.courier.data
+
+import com.google.mlkit.genai.common.FeatureStatus
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+
+class OnDeviceAiTest {
+
+    private val carriers = listOf(
+        Carrier("rm", "Royal Mail", listOf("RM"), 1),
+        Carrier("dpduk", "DPD UK", listOf("DPD"), 1),
+        Carrier("myher", "Evri", listOf("Hermes"), 0),
+        Carrier("ups", "UPS", emptyList(), 0),
+    )
+
+    private val dispatchEmail = """
+        Good news! Your order #1234-5678 has shipped with Royal Mail.
+        Tracking number: AB 1234 5678 9GB
+        Item: Sony WH-1000XM6 headphones
+        Delivering to: 10 High Street, Bristol BS1 4DJ
+    """.trimIndent()
+
+    private val delivery = Delivery(
+        carrierCode = "dpduk", description = "Headphones", status = DeliveryStatus.IN_TRANSIT,
+        trackingNumber = "15501234567890",
+        events = listOf(
+            DeliveryEvent("At hub", "2026-11-10 06:12", "LANGLEY HWDC", null),
+            DeliveryEvent("Collected", "2026-11-09 18:40", "Bristol", null),
+        ),
+        extraInformation = null, dateExpected = null, dateExpectedEnd = null,
+        timestampExpected = null, timestampExpectedEnd = null,
+    )
+
+    /** A configurable stand-in for AICore that counts how often it is asked. */
+    private class FakeEngine(
+        val status: suspend () -> Int = { FeatureStatus.AVAILABLE },
+        val answer: suspend (String) -> String? = { null },
+    ) : AiEngine {
+        var statusCalls = 0
+        var generateCalls = 0
+        override suspend fun checkStatus(): Int { statusCalls++; return status() }
+        override suspend fun generate(prompt: String): String? { generateCalls++; return answer(prompt) }
+    }
+
+    private fun ai(
+        engine: AiEngine,
+        enabled: Boolean = true,
+        now: () -> Long = { 0L },
+        onCreate: () -> Unit = {},
+    ) = OnDeviceAi(
+        enabled = { enabled },
+        engineFactory = { onCreate(); engine },
+        statusTimeoutMs = 200,
+        generateTimeoutMs = 200,
+        now = now,
+    )
+
+    private suspend fun assertAllNull(ai: OnDeviceAi) {
+        assertNull(ai.extractDeliveryDetails(dispatchEmail, carriers))
+        assertNull(ai.explainTimeline(delivery, "DPD UK"))
+        assertNull(ai.normalizeHubLocation("LANGLEY HWDC", listOf("Bristol")))
+    }
+
+    // --- Unavailable paths -------------------------------------------------------------------
+
+    @Test fun switchedOffNeverTouchesAiCore() = runBlocking {
+        var created = 0
+        val engine = FakeEngine()
+        val ai = ai(engine, enabled = false, onCreate = { created++ })
+        assertFalse(ai.isAvailable())
+        assertAllNull(ai)
+        assertEquals(0, created)
+        assertEquals(0, engine.statusCalls)
+    }
+
+    @Test fun unavailableTripsTheBreakerAndIsAskedOnce() = runBlocking {
+        val engine = FakeEngine(status = { FeatureStatus.UNAVAILABLE })
+        val ai = ai(engine)
+        assertFalse(ai.isAvailable())
+        assertTrue(ai.isTripped)
+        assertFalse(ai.isAvailable())
+        assertAllNull(ai)
+        assertEquals(1, engine.statusCalls)
+        assertEquals(0, engine.generateCalls)
+    }
+
+    @Test fun exceptionFromStatusTripsTheBreaker() = runBlocking {
+        val engine = FakeEngine(status = { throw IllegalStateException("AICore not installed") })
+        val ai = ai(engine)
+        assertFalse(ai.isAvailable())
+        assertTrue(ai.isTripped)
+        assertAllNull(ai)
+        assertEquals(1, engine.statusCalls)
+    }
+
+    @Test fun errorFromCreatingTheClientTripsTheBreaker() = runBlocking {
+        var created = 0
+        val ai = ai(FakeEngine(), onCreate = { created++; throw NoClassDefFoundError("com/google/android/aicore") })
+        assertFalse(ai.isAvailable())
+        assertTrue(ai.isTripped)
+        assertAllNull(ai)
+        assertEquals(1, created)
+    }
+
+    @Test fun slowStatusTimesOutAndTripsTheBreaker() = runBlocking {
+        val engine = FakeEngine(status = { awaitCancellation() })
+        val ai = ai(engine)
+        val started = System.nanoTime()
+        assertFalse(ai.isAvailable())
+        assertTrue((System.nanoTime() - started) / 1_000_000 < 2_000)
+        assertTrue(ai.isTripped)
+        assertAllNull(ai)
+        assertEquals(1, engine.statusCalls)
+    }
+
+    @Test fun downloadableIsNotUsedButAskedAgainLater() = runBlocking {
+        var clock = 0L
+        var status = FeatureStatus.DOWNLOADABLE
+        val engine = FakeEngine(status = { status })
+        val ai = ai(engine, now = { clock })
+        assertFalse(ai.isAvailable())
+        assertFalse(ai.isTripped)
+        assertFalse(ai.isAvailable()) // within the recheck window: not asked again
+        assertEquals(1, engine.statusCalls)
+        status = FeatureStatus.AVAILABLE
+        clock += OnDeviceAi.RECHECK_MS + 1
+        assertTrue(ai.isAvailable())
+        assertEquals(2, engine.statusCalls)
+    }
+
+    @Test fun generationFailuresReturnNullAndEventuallyTrip() = runBlocking {
+        val engine = FakeEngine(answer = { throw RuntimeException("model busy") })
+        val ai = ai(engine)
+        assertTrue(ai.isAvailable())
+        repeat(OnDeviceAi.MAX_FAILURES) { assertNull(ai.normalizeHubLocation("CROYDON AMC", emptyList())) }
+        assertTrue(ai.isTripped)
+        assertFalse(ai.isAvailable())
+        assertAllNull(ai)
+        assertEquals(OnDeviceAi.MAX_FAILURES, engine.generateCalls)
+    }
+
+    @Test fun slowGenerationTimesOut() = runBlocking {
+        val ai = ai(FakeEngine(answer = { delay(10_000); "Croydon, United Kingdom" }))
+        assertNull(ai.normalizeHubLocation("CROYDON AMC", emptyList()))
+        assertFalse(ai.isTripped) // one slow answer isn't enough to give up
+    }
+
+    @Test fun callerCancellationIsPassedOn() = runBlocking {
+        val ai = ai(FakeEngine(answer = { awaitCancellation() }))
+        val job = async { ai.explainTimeline(delivery, null) }
+        yield()
+        delay(20)
+        job.cancel()
+        try {
+            job.await()
+            fail("expected cancellation")
+        } catch (_: CancellationException) {
+        }
+    }
+
+    // --- Available path ----------------------------------------------------------------------
+
+    @Test fun availableEngineAnswersAllThree() = runBlocking {
+        val engine = FakeEngine(answer = { prompt ->
+            when {
+                prompt.startsWith("Extract") -> """```json
+                    {"trackingNumber": "AB123456789GB", "carrierCode": "rm", "description": "Sony headphones", "postcode": "BS1 4DJ"}
+                    ```"""
+                prompt.startsWith("You explain") -> "Your parcel reached DPD's Langley hub this morning and should be out for delivery soon."
+                else -> "Slough, United Kingdom"
+            }
+        })
+        val ai = ai(engine)
+        assertTrue(ai.isAvailable())
+        assertEquals(
+            ExtractedDelivery("AB123456789GB", "rm", "Sony headphones", "BS1 4DJ"),
+            ai.extractDeliveryDetails(dispatchEmail, carriers),
+        )
+        assertEquals(
+            "Your parcel reached DPD's Langley hub this morning and should be out for delivery soon.",
+            ai.explainTimeline(delivery, "DPD UK"),
+        )
+        assertEquals("Slough, United Kingdom", ai.normalizeHubLocation("LANGLEY HWDC", listOf("Bristol")))
+        assertEquals(1, engine.statusCalls)
+    }
+
+    // --- Parsers ------------------------------------------------------------------------------
+
+    @Test fun extractionParsesPlainJson() {
+        val r = AiPrompts.parseExtraction(
+            """{"trackingNumber": "AB123456789GB", "carrierCode": "rm", "description": "Headphones", "postcode": "bs1 4dj"}""",
+            dispatchEmail, carriers,
+        )
+        assertEquals(ExtractedDelivery("AB123456789GB", "rm", "Headphones", "BS1 4DJ"), r)
+    }
+
+    @Test fun extractionFindsJsonInsideChatter() {
+        val r = AiPrompts.parseExtraction(
+            "Sure! Here it is:\n```\n{\"trackingNumber\": \"AB 1234 5678 9GB\", \"carrierCode\": null}\n```\nHope that helps.",
+            dispatchEmail, carriers,
+        )
+        assertEquals(ExtractedDelivery("AB123456789GB", null, null, null), r)
+    }
+
+    @Test fun extractionMapsCarrierNamesAndDropsUnknownCodes() {
+        val byName = AiPrompts.parseExtraction("""{"carrierCode": "Royal Mail"}""", dispatchEmail, carriers)
+        assertEquals("rm", byName?.carrierCode)
+        val byAlias = AiPrompts.parseExtraction("""{"carrierCode": "hermes"}""", dispatchEmail, carriers)
+        assertEquals("myher", byAlias?.carrierCode)
+        // A made-up carrier code, and nothing else, leaves nothing to use.
+        assertNull(AiPrompts.parseExtraction("""{"carrierCode": "royalmail_uk_express"}""", dispatchEmail, carriers))
+    }
+
+    @Test fun extractionRejectsInventedNumbersAndPostcodes() {
+        val r = AiPrompts.parseExtraction(
+            """{"trackingNumber": "ZZ999999999GB", "postcode": "SW1A 1AA", "description": "Headphones"}""",
+            dispatchEmail, carriers,
+        )
+        assertEquals(ExtractedDelivery(null, null, "Headphones", null), r)
+    }
+
+    @Test fun extractionTreatsPlaceholdersAsMissing() {
+        assertNull(
+            AiPrompts.parseExtraction(
+                """{"trackingNumber": "null", "carrierCode": "unknown", "description": "N/A", "postcode": ""}""",
+                dispatchEmail, carriers,
+            ),
+        )
+    }
+
+    @Test fun extractionSurvivesMalformedOutput() {
+        for (bad in listOf("", "no json here", "{", "}{", "{\"trackingNumber\": ", "[1,2,3]", "```json\n```", "{\"trackingNumber\": 42}")) {
+            AiPrompts.parseExtraction(bad, dispatchEmail, carriers) // must not throw
+        }
+        assertNull(AiPrompts.parseExtraction("{\"trackingNumber\": ", dispatchEmail, carriers))
+    }
+
+    @Test fun extractionDropsOverlongDescriptions() {
+        val long = "x".repeat(200)
+        assertNull(AiPrompts.parseExtraction("""{"description": "$long"}""", dispatchEmail, carriers))
+    }
+
+    @Test fun explanationIsTidied() {
+        assertEquals(
+            "It's at the Langley hub. Delivery is expected tomorrow.",
+            AiPrompts.parseExplanation("```\n- It's at the **Langley** hub.\n- Delivery is expected tomorrow.\n```"),
+        )
+        assertNull(AiPrompts.parseExplanation("   "))
+        assertNull(AiPrompts.parseExplanation("```\n```"))
+        val long = AiPrompts.parseExplanation("word ".repeat(200))!!
+        assertTrue(long.length <= 401)
+        assertTrue(long.endsWith("…"))
+    }
+
+    @Test fun hubLocationParsing() {
+        assertEquals("Croydon, United Kingdom", AiPrompts.parseHubLocation("Croydon, United Kingdom", "CROYDON AMC"))
+        assertEquals("Slough, United Kingdom", AiPrompts.parseHubLocation("\"Slough, United Kingdom.\"\nIt is near Heathrow.", "LANGLEY HWDC"))
+        assertEquals("Slough, UK", AiPrompts.parseHubLocation("Answer: Slough, UK", "LANGLEY HWDC"))
+        assertNull(AiPrompts.parseHubLocation("UNKNOWN", "XYZ"))
+        assertNull(AiPrompts.parseHubLocation("Unknown location", "XYZ"))
+        assertNull(AiPrompts.parseHubLocation("", "XYZ"))
+        assertNull(AiPrompts.parseHubLocation("LANGLEY HWDC", "LANGLEY HWDC")) // just an echo
+        assertNull(AiPrompts.parseHubLocation("{\"city\": \"Slough\"}", "LANGLEY HWDC"))
+        assertNull(AiPrompts.parseHubLocation("12345", "LANGLEY HWDC"))
+        assertNull(AiPrompts.parseHubLocation("A".repeat(200), "LANGLEY HWDC"))
+    }
+
+    @Test fun promptsCarryTheInput() {
+        val p = AiPrompts.extraction(dispatchEmail, carriers)
+        assertTrue(p.contains("rm = Royal Mail"))
+        assertFalse(p.contains("ups = UPS")) // only carriers named in the text or matching the number
+        assertTrue(p.endsWith(dispatchEmail))
+        val e = AiPrompts.explanation(delivery, "DPD UK")
+        assertTrue(e.contains("Carrier: DPD UK"))
+        assertTrue(e.contains("LANGLEY HWDC"))
+        val h = AiPrompts.hubLocation("LANGLEY HWDC", listOf("Bristol", "LANGLEY HWDC", ""))
+        assertTrue(h.contains("\"LANGLEY HWDC\""))
+        assertTrue(h.contains("Bristol"))
+    }
+
+    @Test fun messageHeuristic() {
+        assertTrue(AiPrompts.looksLikeMessage(dispatchEmail))
+        assertFalse(AiPrompts.looksLikeMessage("AB123456789GB"))
+        assertFalse(AiPrompts.looksLikeMessage("1Z999AA10123456784 thanks"))
+    }
+}

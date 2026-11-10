@@ -50,6 +50,7 @@ fun CourierApp(vm: MainViewModel) {
     val state by vm.state.collectAsStateWithLifecycle()
     val openRequest by vm.openRequest.collectAsStateWithLifecycle()
     val addPrefill by vm.addPrefill.collectAsStateWithLifecycle()
+    val aiSuggestion by vm.aiSuggestion.collectAsStateWithLifecycle()
     var route by rememberSaveable { mutableStateOf(LIST) }
     val snackbar = remember { SnackbarHostState() }
     val context = LocalContext.current
@@ -83,6 +84,7 @@ fun CourierApp(vm: MainViewModel) {
         } else {
             vm.showMessage("Add your Parcel API key in Settings first.")
             vm.consumeAddPrefill()
+            vm.clearAiSuggestion()
         }
     }
     // Every screen goes back to the list. With predictive back (enableOnBackInvokedCallback) this
@@ -112,6 +114,9 @@ fun CourierApp(vm: MainViewModel) {
                     addsLeft = state.addsLeftToday,
                     prefill = addPrefill,
                     onPrefillUsed = vm::consumeAddPrefill,
+                    aiSuggestion = aiSuggestion,
+                    onAskAi = { vm.enhanceFromText(it) },
+                    onAiDone = vm::clearAiSuggestion,
                     onCancel = { route = LIST },
                     onRetryCarriers = { vm.loadCarriers(force = true) },
                     onSubmit = { vm.addDelivery(it) { route = LIST } },
@@ -134,6 +139,10 @@ fun CourierApp(vm: MainViewModel) {
                         if (on) askForNotificationsIfNeeded()
                     },
                     onRefreshSettingsChange = vm::setRefreshSettings,
+                    aiEnabled = state.aiEnabled,
+                    aiAvailable = state.aiAvailable,
+                    aiChecking = state.aiChecking,
+                    onToggleAi = vm::setOnDeviceAi,
                 )
                 current.startsWith(DETAIL) -> {
                     val id = current.removePrefix(DETAIL)
@@ -150,6 +159,8 @@ fun CourierApp(vm: MainViewModel) {
                         onNotificationsChange = { on -> vm.setMuted(id, muted = !on) },
                         onBack = { route = LIST },
                         onMessage = vm::showMessage,
+                        aiAvailable = state.aiAvailable,
+                        explainStatus = { vm.explainStatus(it, carrierNames[it.carrierCode]) },
                     )
                 }
                 else -> DeliveryListScreen(

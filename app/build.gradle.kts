@@ -56,6 +56,8 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
     implementation("androidx.work:work-runtime-ktx:2.12.0")
     implementation("org.maplibre.gl:android-sdk:13.7.1")
+    // On-device Gemini Nano through Android AICore. Optional at runtime: see data/OnDeviceAi.kt.
+    implementation("com.google.mlkit:genai-prompt:1.0.0-beta5")
     debugImplementation("androidx.compose.ui:ui-tooling")
 
     testImplementation("junit:junit:4.13.2")

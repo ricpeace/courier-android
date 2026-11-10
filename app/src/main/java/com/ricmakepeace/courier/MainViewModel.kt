@@ -3,13 +3,16 @@ package com.ricmakepeace.courier
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.ricmakepeace.courier.data.AiPrompts
 import com.ricmakepeace.courier.data.ApiException
 import com.ricmakepeace.courier.data.Carrier
 import com.ricmakepeace.courier.data.CarrierDetector
 import com.ricmakepeace.courier.data.Delivery
 import com.ricmakepeace.courier.data.DeliveryRepository
+import com.ricmakepeace.courier.data.ExtractedDelivery
 import com.ricmakepeace.courier.data.NewDelivery
 import com.ricmakepeace.courier.data.NotificationSettings
+import com.ricmakepeace.courier.data.OnDeviceAi
 import com.ricmakepeace.courier.data.RefreshResult
 import com.ricmakepeace.courier.data.RefreshSettings
 import com.ricmakepeace.courier.data.TrackingMatch
@@ -47,6 +50,12 @@ data class UiState(
     val readsUsedThisHour: Int = 0,
     /** New deliveries still allowed in the last 24 hours. */
     val addsLeftToday: Int = DeliveryRepository.ADD_LIMIT,
+    /** The user's Settings switch for on-device AI (off by default). */
+    val aiEnabled: Boolean = false,
+    /** Switched on, and AICore has confirmed Gemini Nano is ready. Only then is any AI-only UI shown. */
+    val aiAvailable: Boolean = false,
+    /** Switched on and still asking AICore. */
+    val aiChecking: Boolean = false,
 ) {
     /** What the screens show: any demo deliveries, then Parcel's. Worked out once per state. */
     val visibleDeliveries: List<Delivery> = if (demoDeliveries.isEmpty()) deliveries else demoDeliveries + deliveries
@@ -66,6 +75,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             mutedDeliveries = repo.mutedDeliveries,
             readsUsedThisHour = repo.readsUsedThisHour(),
             addsLeftToday = repo.addsLeftToday(),
+            aiEnabled = repo.onDeviceAiEnabled,
         ),
     )
     val state = _state.asStateFlow()
@@ -80,6 +90,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _addPrefill = MutableStateFlow<TrackingMatch?>(null)
     val addPrefill = _addPrefill.asStateFlow()
 
+    private val ai = OnDeviceAi.get(repo)
+
+    /** Extra details the on-device AI found in shared or copied text, for the Add screen to fill in gently. */
+    private val _aiSuggestion = MutableStateFlow<ExtractedDelivery?>(null)
+    val aiSuggestion = _aiSuggestion.asStateFlow()
+    private var aiJob: Job? = null
+
     init {
         viewModelScope.launch {
             val cached = repo.cachedDeliveries()
@@ -91,6 +108,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         loadDemoDeliveries()
         loadCarriers(force = false)
         syncBackgroundWork()
+        checkAi()
     }
 
     private var refreshJob: Job? = null
@@ -238,11 +256,63 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _openRequest.value = null
     }
 
-    /** Text shared to Courier (e.g. a dispatch email): opens Add with the tracking number in it. */
+    /**
+     * Text shared to Courier (e.g. a dispatch email): opens Add with the tracking number in it.
+     * The format rules fill it in straight away; the on-device AI, if on, may add more later.
+     */
     fun onSharedText(text: String) {
         val match = CarrierDetector.extractFromText(text, _state.value.carriers)
-        if (match == null) showMessage("Couldn't find a tracking number in that. Type or paste it in.")
         _addPrefill.value = match ?: TrackingMatch("", null)
+        val noNumber = "Couldn't find a tracking number in that. Type or paste it in."
+        // If the AI might still find one, say so only once it has had its go.
+        val asking = enhanceFromText(text, messageIfNoNumber = if (match == null) noNumber else null)
+        if (match == null && !asking) showMessage(noNumber)
+    }
+
+    /**
+     * Asks the on-device AI for the details in a dispatch message, after the format rules have
+     * already filled in what they found. Returns false (and does nothing) when the AI is off or the
+     * text is just a number. Whatever the AI finds arrives in [aiSuggestion]; a failure is silent.
+     */
+    fun enhanceFromText(text: String, messageIfNoNumber: String? = null): Boolean {
+        if (!repo.onDeviceAiEnabled || !AiPrompts.looksLikeMessage(text)) return false
+        aiJob?.cancel()
+        _aiSuggestion.value = null
+        aiJob = viewModelScope.launch {
+            val found = ai.extractDeliveryDetails(text, _state.value.carriers)
+            if (found != null) _aiSuggestion.value = found
+            if (found?.trackingNumber == null && messageIfNoNumber != null) _messages.send(messageIfNoNumber)
+        }
+        return true
+    }
+
+    fun clearAiSuggestion() {
+        aiJob?.cancel()
+        _aiSuggestion.value = null
+    }
+
+    /** A plain-English summary of the latest tracking events; null if the AI is off, missing or failed. */
+    suspend fun explainStatus(delivery: Delivery, carrierName: String?): String? =
+        ai.explainTimeline(delivery, carrierName)
+
+    fun setOnDeviceAi(enabled: Boolean) {
+        repo.onDeviceAiEnabled = enabled
+        _state.update { it.copy(aiEnabled = enabled) }
+        if (!enabled) clearAiSuggestion()
+        checkAi()
+    }
+
+    /** Asks AICore (only when switched on) whether Gemini Nano is ready, for [UiState.aiAvailable]. */
+    private fun checkAi() {
+        if (!repo.onDeviceAiEnabled) {
+            _state.update { it.copy(aiAvailable = false, aiChecking = false) }
+            return
+        }
+        _state.update { it.copy(aiChecking = true) }
+        viewModelScope.launch {
+            val ready = ai.isAvailable()
+            _state.update { it.copy(aiAvailable = ready && repo.onDeviceAiEnabled, aiChecking = false) }
+        }
     }
 
     fun consumeAddPrefill() {

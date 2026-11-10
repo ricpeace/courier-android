@@ -19,7 +19,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -28,6 +32,12 @@ import androidx.compose.material3.Switch
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -51,8 +61,18 @@ fun DeliveryDetailScreen(
     onNotificationsChange: (Boolean) -> Unit,
     onBack: () -> Unit,
     onMessage: (String) -> Unit,
+    /** On-device AI is on and confirmed ready. False shows the screen exactly as without it. */
+    aiAvailable: Boolean = false,
+    /** Plain-English summary of the latest events, or null if the AI couldn't give one. */
+    explainStatus: suspend (Delivery) -> String? = { null },
 ) {
     val stops = rememberRouteStops(delivery?.events.orEmpty())
+    // Kept here, not in the list item, so scrolling away and back keeps the answer.
+    // A new event clears it; a failure hides the chip for this delivery.
+    var explanation by remember(delivery?.id, delivery?.latestEvent) { mutableStateOf<String?>(null) }
+    var explaining by remember(delivery?.id, delivery?.latestEvent) { mutableStateOf(false) }
+    var explainFailed by remember(delivery?.id) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     Scaffold(
         topBar = { NavBar(title = delivery?.description ?: "", backLabel = "Deliveries", onBack = onBack) },
         containerColor = MaterialTheme.colorScheme.background,
@@ -69,6 +89,41 @@ fun DeliveryDetailScreen(
             contentPadding = PaddingValues(top = padding.calculateTopPadding() + 8.dp, bottom = 48.dp),
         ) {
             item { Header(delivery) }
+            if (aiAvailable && delivery.events.isNotEmpty() && !explainFailed) {
+                item(key = "explain") {
+                    val text = explanation
+                    if (text != null) {
+                        ExplanationCard(text)
+                    } else {
+                        Box(Modifier.fillMaxWidth().padding(top = 12.dp), contentAlignment = Alignment.Center) {
+                            AssistChip(
+                                onClick = {
+                                    explaining = true
+                                    scope.launch {
+                                        val answer = explainStatus(delivery)
+                                        explaining = false
+                                        if (answer != null) {
+                                            explanation = answer
+                                        } else {
+                                            explainFailed = true
+                                            onMessage("Couldn't explain this one right now.")
+                                        }
+                                    }
+                                },
+                                enabled = !explaining,
+                                label = { Text(if (explaining) "Explaining…" else "Explain status") },
+                                leadingIcon = {
+                                    if (explaining) {
+                                        CircularProgressIndicator(Modifier.size(AssistChipDefaults.IconSize), strokeWidth = 2.dp)
+                                    } else {
+                                        Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(AssistChipDefaults.IconSize), tint = MaterialTheme.colorScheme.primary)
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+            }
             if (stops.isNotEmpty()) item(key = "map") { DeliveryMapCard(delivery, stops) }
 
             item { SectionHeader("Details") }
@@ -143,6 +198,24 @@ fun DeliveryDetailScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ExplanationCard(text: String) {
+    Box(Modifier.padding(top = 12.dp)) {
+        InsetCard(Modifier.fillMaxWidth().padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                Text(
+                    "Summary · on-device AI, may be wrong",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 6.dp),
+                )
+            }
+            Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
         }
     }
 }

@@ -80,6 +80,10 @@ fun SettingsScreen(
     onSignOut: () -> Unit,
     onToggleNotifications: (Boolean) -> Unit,
     onRefreshSettingsChange: (RefreshSettings) -> Unit,
+    aiEnabled: Boolean,
+    aiAvailable: Boolean,
+    aiChecking: Boolean,
+    onToggleAi: (Boolean) -> Unit,
 ) {
     val uri = LocalUriHandler.current
     // Plain remember, not rememberSaveable: the key must never be written to the saved-state Bundle.
@@ -162,6 +166,24 @@ fun SettingsScreen(
                 NotificationOptions(notificationSettings, onNotificationSettingsChange)
                 CheckFrequency(refreshSettings, nextCheckAt, closeWatchCount, onRefreshSettingsChange)
             }
+
+            SectionHeader("On-device AI")
+            GroupedItem(index = 0, count = 1) {
+                SwitchRow(
+                    title = "Gemini Nano helpers",
+                    subtitle = "Reads dispatch emails, explains statuses, places hard-to-find depots",
+                    checked = aiEnabled,
+                    onCheckedChange = onToggleAi,
+                )
+            }
+            SectionFooter(
+                when {
+                    !aiEnabled -> "Uses Gemini Nano on this phone, if it has it. Nothing is sent anywhere. Off by default."
+                    aiChecking -> "Checking whether this phone has Gemini Nano…"
+                    aiAvailable -> "Ready. Runs on this phone only; nothing is sent anywhere. Answers may be wrong, so check them."
+                    else -> "Gemini Nano isn't ready on this phone, so Courier works as it does with this off."
+                },
+            )
 
             SectionHeader("Parcel limits")
             GroupedItem(index = 0, count = 2) {
