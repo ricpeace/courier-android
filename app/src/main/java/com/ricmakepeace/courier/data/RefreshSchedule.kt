@@ -73,8 +73,20 @@ object RefreshPlanner {
      * When the next check should happen. [lastChecked] is the last call to Parcel, from the app
      * or the background and whether or not it worked: a manual refresh pushes the next background
      * check back, and a failing check waits for the normal gap instead of retrying straight away.
+     * Nothing is planned before [notBefore] (Parcel's "too many requests" cooldown), smart mode included.
      */
     fun nextCheckAt(
+        settings: RefreshSettings,
+        deliveries: List<Delivery>,
+        lastChecked: LocalDateTime?,
+        now: LocalDateTime,
+        notBefore: LocalDateTime? = null,
+    ): LocalDateTime {
+        val planned = plan(settings, deliveries, lastChecked, now)
+        return if (notBefore != null && notBefore > planned) notBefore else planned
+    }
+
+    private fun plan(
         settings: RefreshSettings,
         deliveries: List<Delivery>,
         lastChecked: LocalDateTime?,

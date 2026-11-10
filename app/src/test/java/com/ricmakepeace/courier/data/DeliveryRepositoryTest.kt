@@ -173,6 +173,56 @@ class DeliveryRepositoryTest {
         assertEquals(first.current, second.previous)
     }
 
+    // "Too many requests" from Parcel (another device used the shared budget)
+
+    @Test fun tooManyRequestsStartsACooldown() {
+        client.failFetch = ApiException("Parcel's request limit has been reached.", rateLimited = true)
+        assertRateLimited { refresh() }
+        assertEquals(now + 15 * minute, repo.rateLimitedUntil)
+
+        now += 6 * minute
+        assertNull("background and resume checks skip quietly", refresh(force = false))
+        try {
+            refresh(force = true)
+            fail("expected the cooldown to be reported")
+        } catch (e: ApiException) {
+            assertTrue(e.rateLimited)
+            assertTrue(e.message!!, e.message!!.contains("Try again in 9 min"))
+        }
+        assertEquals("nothing sent during the cooldown", 1, client.fetches.get())
+        assertEquals(1, repo.readsUsedThisHour())
+
+        now += 9 * minute
+        client.failFetch = null
+        assertNotNull(refresh(force = false))
+    }
+
+    @Test fun newKeyClearsTheCooldown() = runBlocking {
+        client.failFetch = ApiException("Too many requests.", rateLimited = true)
+        runCatching { repo.refresh(force = true) }
+        assertTrue(repo.rateLimitedUntil > now)
+        repo.replaceApiKey("key-2")
+        assertEquals(0, repo.rateLimitedUntil)
+    }
+
+    @Test fun otherErrorsDontStartACooldown() {
+        client.failFetch = ApiException("Parcel server error (500).")
+        runCatching { refresh() }
+        assertEquals(0, repo.rateLimitedUntil)
+    }
+
+    // Notification state follows Parcel's list
+
+    @Test fun refreshForgetsMutesForParcelsNoLongerListed() {
+        val listed = "rm|AB123456789GB"
+        repo.setMuted(listed, true)
+        repo.setMuted("dpduk|gone", true)
+        repo.dismissLive("dpduk|gone")
+        refresh()
+        assertEquals(setOf(listed), repo.mutedDeliveries)
+        assertEquals(emptySet<String>(), repo.liveDismissed)
+    }
+
     private fun newDelivery(i: Int) = NewDelivery("TRACK$i", "rm", "Parcel $i", null, null, false)
 }
 

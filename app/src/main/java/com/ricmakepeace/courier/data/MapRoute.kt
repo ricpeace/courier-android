@@ -1,5 +1,6 @@
 package com.ricmakepeace.courier.data
 
+import kotlin.math.abs
 import kotlin.math.asin
 import kotlin.math.cos
 import kotlin.math.pow
@@ -8,7 +9,7 @@ import kotlin.math.sqrt
 
 data class GeoPoint(val lat: Double, val lon: Double)
 
-/** One stop on the map: a scan location and the newest event that happened there. */
+/** One stop on the map: a scan location (as the carrier wrote it) and the newest event that happened there. */
 data class RouteStop(val location: String, val point: GeoPoint, val event: DeliveryEvent)
 
 object MapRoute {
@@ -17,9 +18,62 @@ object MapRoute {
     private const val SPIKE_KM = 2000.0
     private const val NEIGHBOURS_CLOSE_KM = 500.0
 
-    /** Location strings worth looking up, in the order they appear. */
+    /** Leading sorting-site labels: "Hub 3 - ", "SORTING CENTRE - ", "Depot 12: ", "Parcel hub – ". */
+    private val SITE_PREFIX = Regex(
+        "^(?:parcel\\s+)?(?:hub|depot|facility|warehouse|(?:sorting|sort|distribution|processing|mail)\\s+" +
+            "(?:centre|center|facility|hub|office))(?:\\s+[#\\w]*\\d\\w*)?\\s*[-–—:]\\s*",
+        RegexOption.IGNORE_CASE,
+    )
+    private val TRAILING_NOTE = Regex("\\s*\\([^()]*\\)\\s*$")
+    private val SPACES = Regex("\\s+")
+
+    /**
+     * What to ask the geocoder for a carrier's location text: drops sorting-site labels in front
+     * ("Hub 3 - Bristol" → "Bristol"), notes in brackets at the end ("Leeds (Delivered to
+     * neighbour)" → "Leeds") and extra spaces. Falls back to the tidied text if nothing would be left.
+     */
+    fun cleanLocationQuery(raw: String): String {
+        val tidy = raw.replace(SPACES, " ").trim()
+        var s = tidy
+        while (true) {
+            val next = s.replace(TRAILING_NOTE, "").replaceFirst(SITE_PREFIX, "").trim()
+            if (next == s) break
+            s = next
+        }
+        return s.ifEmpty { tidy }
+    }
+
+    /** Geocoder queries worth making, in the order they appear (see [cleanLocationQuery]). */
     fun locationsToLookUp(events: List<DeliveryEvent>): List<String> =
-        events.mapNotNull { it.location.cleaned() }.distinct()
+        events.mapNotNull { it.location.cleaned()?.let(::cleanLocationQuery) }.distinct()
+
+    /**
+     * The route line as pieces that never cross the ±180° meridian. Where a leg does (a jump of
+     * more than 180° in longitude, e.g. Tokyo to Los Angeles), it is cut at the meridian, with the
+     * crossing latitude interpolated, so the map draws it across the Pacific rather than the world.
+     */
+    fun routeSegments(points: List<GeoPoint>): List<List<GeoPoint>> {
+        if (points.isEmpty()) return emptyList()
+        val segments = ArrayList<List<GeoPoint>>()
+        var current = arrayListOf(points[0])
+        for (i in 1 until points.size) {
+            val a = points[i - 1]
+            val b = points[i]
+            if (abs(b.lon - a.lon) > 180.0) {
+                // Eastbound (170 → -170) crosses at +180; westbound (-170 → 170) at -180.
+                val edge = if (a.lon > 0) 180.0 else -180.0
+                val bLon = if (a.lon > 0) b.lon + 360.0 else b.lon - 360.0
+                val t = (edge - a.lon) / (bLon - a.lon)
+                val lat = a.lat + t * (b.lat - a.lat)
+                current += GeoPoint(lat, edge)
+                segments += current
+                current = arrayListOf(GeoPoint(lat, -edge))
+            }
+            current += b
+        }
+        segments += current
+        return segments
+    }
 
     /**
      * Stops in date order (oldest first), from events that are newest first.
@@ -32,7 +86,7 @@ object MapRoute {
     fun stops(events: List<DeliveryEvent>, candidates: Map<String, List<GeoPoint>>): List<RouteStop> {
         val located = events.asReversed().mapNotNull { e ->
             val name = e.location.cleaned() ?: return@mapNotNull null
-            val options = candidates[name].orEmpty()
+            val options = candidates[cleanLocationQuery(name)].orEmpty()
             if (options.isEmpty()) null else Triple(name, options, e)
         }
         val chosen = located.mapIndexed { i, (name, options, event) ->

@@ -44,4 +44,56 @@ class CarrierDetectorTest {
         val carriers = listOf(Carrier("fedex", "FedEx", emptyList(), 0))
         assertEquals(listOf("fedex"), CarrierDetector.guess("159765996787096", carriers).map { it.code })
     }
+
+    // Finding a number in shared or copied text
+
+    private fun extract(text: String, carriers: List<Carrier> = emptyList()) = CarrierDetector.extractFromText(text, carriers)
+
+    @Test
+    fun findsNumbersInSentences() {
+        assertEquals(TrackingMatch("AB123456789GB", "rm"), extract("Your Royal Mail parcel AB123456789GB is on its way!"))
+        assertEquals(
+            TrackingMatch("1Z999AA10123456784", "ups"),
+            extract("Track it here: https://www.ups.com/track?tracknum=1Z999AA10123456784&loc=en_GB"),
+        )
+        assertEquals("TBA303030303030", extract("Shipped.\nTracking ID: TBA303030303030\nThanks for shopping")?.trackingNumber)
+    }
+
+    @Test
+    fun joinsNumbersSplitBySpaces() {
+        assertEquals(TrackingMatch("AB123456789GB", "rm"), extract("Tracking number: AB 1234 5678 9GB"))
+    }
+
+    @Test
+    fun prefersLetterFormatsOverBareDigits() {
+        assertEquals("AB123456789GB", extract("Order 1234567890 shipped, tracking AB123456789GB")?.trackingNumber)
+    }
+
+    @Test
+    fun prefersTheNumberAfterTrackingWords() {
+        assertEquals(
+            TrackingMatch("15976599678709", "dpduk"),
+            extract("Order no. 123456789012. Your DPD tracking number is 15976599678709."),
+        )
+    }
+
+    @Test
+    fun picksTheCarrierNamedInTheText() {
+        val carriers = listOf(Carrier("dpduk", "DPD UK", emptyList(), 0), Carrier("fedex", "FedEx", emptyList(), 0))
+        assertEquals("fedex", extract("Your FedEx shipment 159765996787096 is on the way", carriers)?.carrierCode)
+        assertEquals("dpduk", extract("Shipment 159765996787096 is on the way", carriers)?.carrierCode)
+    }
+
+    @Test
+    fun loneCodeIsTakenWithoutACarrier() {
+        assertEquals(TrackingMatch("XYZ12345678", null), extract("  xyz12345678 "))
+        assertEquals(TrackingMatch("XYZ12345678", null), extract("XYZ-1234-5678"))
+    }
+
+    @Test
+    fun noNumberNoMatch() {
+        assertEquals(null, extract("See you at 5pm tomorrow"))
+        assertEquals(null, extract("Call us on 555 123 4567 if anything is wrong"))
+        assertEquals(null, extract(""))
+    }
 }

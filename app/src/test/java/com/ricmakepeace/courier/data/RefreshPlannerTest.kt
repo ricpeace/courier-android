@@ -120,4 +120,14 @@ class RefreshPlannerTest {
         assertFalse(RefreshPlanner.needsCloseWatch(d, at("2026-11-11T22:30")))
         assertTrue(RefreshPlanner.needsCloseWatch(d, at("2026-11-12T10:00")))
     }
+
+    @Test
+    fun neverPlansInsideATooManyRequestsCooldown() {
+        val due = listOf(delivery(DeliveryStatus.OUT_FOR_DELIVERY))
+        val last = at("2026-11-10T10:00")
+        val now = at("2026-11-10T10:05")
+        assertEquals(at("2026-11-10T10:15"), RefreshPlanner.nextCheckAt(hourlySmart, due, last, now))
+        assertEquals(at("2026-11-10T10:20"), RefreshPlanner.nextCheckAt(hourlySmart, due, last, now, notBefore = at("2026-11-10T10:20")))
+        assertEquals(at("2026-11-10T10:15"), RefreshPlanner.nextCheckAt(hourlySmart, due, last, now, notBefore = at("2026-11-10T10:01")))
+    }
 }

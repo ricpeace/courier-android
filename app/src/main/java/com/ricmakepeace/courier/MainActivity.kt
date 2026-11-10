@@ -26,13 +26,22 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         handleIntent(intent)
     }
 
     private fun handleIntent(intent: Intent?) {
-        intent?.getStringExtra(EXTRA_DELIVERY_ID)?.let {
+        intent ?: return
+        intent.getStringExtra(EXTRA_DELIVERY_ID)?.let {
             viewModel.openDelivery(it)
             intent.removeExtra(EXTRA_DELIVERY_ID)
+        }
+        if (intent.action == Intent.ACTION_SEND && intent.type?.startsWith("text/") == true) {
+            val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
+            // Clear it so recreating the activity doesn't handle the same share twice.
+            intent.action = null
+            intent.removeExtra(Intent.EXTRA_TEXT)
+            if (!text.isNullOrBlank()) viewModel.onSharedText(text)
         }
     }
 

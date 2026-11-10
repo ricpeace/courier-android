@@ -72,9 +72,11 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             val repo = DeliveryRepository.get(context)
             val zone = ZoneId.systemDefault()
             val now = LocalDateTime.now()
-            val last = maxOf(repo.lastUpdated, repo.lastAttempt).takeIf { it > 0 }
-                ?.let { LocalDateTime.ofInstant(Instant.ofEpochMilli(it), zone) }
-            val planned = RefreshPlanner.nextCheckAt(repo.refreshSettings, repo.cachedDeliveries().orEmpty(), last, now)
+            fun local(millis: Long) = millis.takeIf { it > 0 }?.let { LocalDateTime.ofInstant(Instant.ofEpochMilli(it), zone) }
+            val last = local(maxOf(repo.lastUpdated, repo.lastAttempt))
+            // Never wake inside Parcel's "too many requests" cooldown.
+            val cooldown = local(repo.rateLimitedUntil)
+            val planned = RefreshPlanner.nextCheckAt(repo.refreshSettings, repo.cachedDeliveries().orEmpty(), last, now, cooldown)
                 .coerceAtLeast(now.plus(MIN_GAP))
             val next = NotificationRules.outsideQuietHours(planned, repo.notificationSettings)
             val delay = Duration.between(now, next)

@@ -5,12 +5,14 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.ricmakepeace.courier.data.ApiException
 import com.ricmakepeace.courier.data.Carrier
+import com.ricmakepeace.courier.data.CarrierDetector
 import com.ricmakepeace.courier.data.Delivery
 import com.ricmakepeace.courier.data.DeliveryRepository
 import com.ricmakepeace.courier.data.NewDelivery
 import com.ricmakepeace.courier.data.NotificationSettings
 import com.ricmakepeace.courier.data.RefreshResult
 import com.ricmakepeace.courier.data.RefreshSettings
+import com.ricmakepeace.courier.data.TrackingMatch
 import com.ricmakepeace.courier.work.Notifier
 import com.ricmakepeace.courier.work.RefreshWorker
 import kotlinx.coroutines.CancellationException
@@ -73,6 +75,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _openRequest = MutableStateFlow<String?>(null)
     val openRequest = _openRequest.asStateFlow()
+
+    /** A tracking number shared from another app, waiting for the Add screen to take it. */
+    private val _addPrefill = MutableStateFlow<TrackingMatch?>(null)
+    val addPrefill = _addPrefill.asStateFlow()
 
     init {
         viewModelScope.launch {
@@ -230,6 +236,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun consumeOpenRequest() {
         _openRequest.value = null
+    }
+
+    /** Text shared to Courier (e.g. a dispatch email): opens Add with the tracking number in it. */
+    fun onSharedText(text: String) {
+        val match = CarrierDetector.extractFromText(text, _state.value.carriers)
+        if (match == null) showMessage("Couldn't find a tracking number in that. Type or paste it in.")
+        _addPrefill.value = match ?: TrackingMatch("", null)
+    }
+
+    fun consumeAddPrefill() {
+        _addPrefill.value = null
     }
 
     /** Debug builds only (see src/debug DemoDeliveries): made-up deliveries for trying the screens. */

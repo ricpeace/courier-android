@@ -87,7 +87,6 @@ object Notifier {
             val repo = DeliveryRepository.get(context)
             if (!repo.notificationsEnabled || !canNotify(context)) return@withContext
             ensureChannels(context)
-            repo.pruneNotificationState(current.map { it.id }.toSet())
             val live = syncLiveUpdatesNow(context, current)
             if (previous == null) return@withContext
 

@@ -106,6 +106,7 @@ import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.LineString
+import org.maplibre.geojson.MultiLineString
 import org.maplibre.geojson.Point
 
 // Free OpenStreetMap-based tiles from OpenFreeMap: no account or key.
@@ -442,8 +443,12 @@ private fun addRoute(style: Style, stops: List<RouteStop>, c: RoutePalette) {
         }
     }
 
+    // Split at the ±180° meridian so a trans-Pacific leg doesn't run across the whole world.
+    val lines = MapRoute.routeSegments(stops.map { it.point })
+        .filter { it.size > 1 }
+        .map { segment -> LineString.fromLngLats(segment.map { it.toPoint() }) }
     style.addSource(GeoJsonSource(SRC_LINE, FeatureCollection.fromFeatures(
-        if (points.size > 1) listOf(Feature.fromGeometry(LineString.fromLngLats(points))) else emptyList(),
+        if (lines.isEmpty()) emptyList() else listOf(Feature.fromGeometry(MultiLineString.fromLineStrings(lines))),
     )))
     style.addSource(GeoJsonSource(
         SRC_STOPS, FeatureCollection.fromFeatures(features),

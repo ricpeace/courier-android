@@ -49,6 +49,7 @@ private const val DETAIL = "detail:"
 fun CourierApp(vm: MainViewModel) {
     val state by vm.state.collectAsStateWithLifecycle()
     val openRequest by vm.openRequest.collectAsStateWithLifecycle()
+    val addPrefill by vm.addPrefill.collectAsStateWithLifecycle()
     var route by rememberSaveable { mutableStateOf(LIST) }
     val snackbar = remember { SnackbarHostState() }
     val context = LocalContext.current
@@ -75,6 +76,17 @@ fun CourierApp(vm: MainViewModel) {
     LaunchedEffect(openRequest) {
         openRequest?.let { route = DETAIL + it; vm.consumeOpenRequest() }
     }
+    LaunchedEffect(addPrefill) {
+        if (addPrefill == null) return@LaunchedEffect
+        if (state.hasKey) {
+            route = ADD // AddDeliveryScreen fills itself in and consumes it
+        } else {
+            vm.showMessage("Add your Parcel API key in Settings first.")
+            vm.consumeAddPrefill()
+        }
+    }
+    // Every screen goes back to the list. With predictive back (enableOnBackInvokedCallback) this
+    // callback is only registered off the list, so on the list the system shows its back-to-home preview.
     BackHandler(enabled = route != LIST) { route = LIST }
 
     // Surface sets the default text colour for the theme (white in dark mode).
@@ -98,6 +110,8 @@ fun CourierApp(vm: MainViewModel) {
                     carriersLoaded = state.carriersLoaded,
                     adding = state.adding,
                     addsLeft = state.addsLeftToday,
+                    prefill = addPrefill,
+                    onPrefillUsed = vm::consumeAddPrefill,
                     onCancel = { route = LIST },
                     onRetryCarriers = { vm.loadCarriers(force = true) },
                     onSubmit = { vm.addDelivery(it) { route = LIST } },

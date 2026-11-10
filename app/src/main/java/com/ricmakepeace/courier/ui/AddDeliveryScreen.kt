@@ -1,5 +1,9 @@
 package com.ricmakepeace.courier.ui
 
+import android.content.ClipDescription
+import android.content.ClipboardManager
+import android.content.Context
+import android.os.Build
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -7,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -16,7 +21,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -25,6 +33,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,7 +47,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
@@ -47,6 +58,7 @@ import com.ricmakepeace.courier.data.Carrier
 import com.ricmakepeace.courier.data.CarrierDetector
 import com.ricmakepeace.courier.data.DeliveryRepository
 import com.ricmakepeace.courier.data.NewDelivery
+import com.ricmakepeace.courier.data.TrackingMatch
 
 @Composable
 fun AddDeliveryScreen(
@@ -54,6 +66,9 @@ fun AddDeliveryScreen(
     carriersLoaded: Boolean,
     adding: Boolean,
     addsLeft: Int,
+    /** A tracking number shared from another app; filled in once, then [onPrefillUsed] is called. */
+    prefill: TrackingMatch?,
+    onPrefillUsed: () -> Unit,
     onCancel: () -> Unit,
     onRetryCarriers: () -> Unit,
     onSubmit: (NewDelivery) -> Unit,
@@ -66,6 +81,32 @@ fun AddDeliveryScreen(
     var email by rememberSaveable { mutableStateOf("") }
     var confirmOnOtherDevices by rememberSaveable { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
+
+    /** Fills in a found number. The carrier is only "picked" when it differs from the format's best guess. */
+    fun fillFrom(match: TrackingMatch) {
+        tracking = match.trackingNumber
+        val code = match.carrierCode
+        val best = CarrierDetector.guess(match.trackingNumber, carriers).firstOrNull()?.code
+            ?: CarrierDetector.guess(match.trackingNumber).firstOrNull()
+        pickedCode = if (code != null && code != best) code else null
+    }
+
+    LaunchedEffect(prefill) {
+        if (prefill != null) {
+            if (prefill.trackingNumber.isNotEmpty()) fillFrom(prefill)
+            onPrefillUsed()
+        }
+    }
+
+    // Offer a tracking number on the clipboard. Android only lets the focused window read the
+    // clipboard, so check whenever the window gains focus (opening the screen, coming back to the app).
+    val context = LocalContext.current
+    val windowFocused = LocalWindowInfo.current.isWindowFocused
+    val clipboard = remember { ClipboardWatcher(context) }
+    var clipMatch by remember { mutableStateOf<TrackingMatch?>(null) }
+    LaunchedEffect(windowFocused, tracking.isBlank()) {
+        if (windowFocused && tracking.isBlank()) clipboard.newMatch(carriers)?.let { clipMatch = it }
+    }
 
     val guesses = remember(tracking, carriers) { CarrierDetector.guess(tracking, carriers) }
     val carrier = if (pickedCode != null) carriers.firstOrNull { it.code == pickedCode } else guesses.firstOrNull()
@@ -122,6 +163,16 @@ fun AddDeliveryScreen(
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
                     modifier = Modifier.fillMaxWidth(),
                 )
+                val offer = clipMatch?.takeIf { tracking.isBlank() }
+                if (offer != null) {
+                    AssistChip(
+                        onClick = { fillFrom(offer); clipMatch = null },
+                        label = { Text("Paste ${offer.trackingNumber}") },
+                        leadingIcon = { Icon(Icons.Rounded.ContentPaste, null, Modifier.size(AssistChipDefaults.IconSize), tint = MaterialTheme.colorScheme.primary) },
+                        colors = AssistChipDefaults.assistChipColors(labelColor = MaterialTheme.colorScheme.primary),
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
                 OutlinedTextField(
                     value = tracking,
                     onValueChange = { tracking = it },
@@ -305,5 +356,33 @@ private fun CarrierRow(carrier: Carrier, selected: Boolean, onClick: () -> Unit)
     ) {
         Text(carrier.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
         if (selected) Icon(Icons.Rounded.Check, "Selected", tint = MaterialTheme.colorScheme.primary)
+    }
+}
+
+/**
+ * Reads the clipboard for the paste chip. Android shows a "pasted from your clipboard" notice on
+ * each read, so it only reads when the clip has changed since the last look (the description and
+ * its timestamp can be checked without that notice), and skips clips marked sensitive (passwords).
+ */
+private class ClipboardWatcher(context: Context) {
+    private val appContext = context.applicationContext
+    private val manager = appContext.getSystemService(ClipboardManager::class.java)
+    private var lastSeen = 0L
+
+    /** A tracking number in a clip not looked at before; null otherwise. Only known formats count. */
+    fun newMatch(carriers: List<Carrier>): TrackingMatch? {
+        val description = manager?.primaryClipDescription ?: return null
+        val stamp = description.timestamp
+        if (stamp == lastSeen) return null
+        lastSeen = stamp
+        if (!description.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) &&
+            !description.hasMimeType(ClipDescription.MIMETYPE_TEXT_HTML)
+        ) return null
+        if (Build.VERSION.SDK_INT >= 33 && description.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE) == true) return null
+        val text = runCatching { manager.primaryClip?.getItemAt(0)?.coerceToText(appContext)?.toString() }.getOrNull()
+        if (text.isNullOrBlank()) return null
+        // A lone code with no known format could be anything (a password, a voucher), so don't offer it.
+        return CarrierDetector.extractFromText(text, carriers)
+            ?.takeIf { CarrierDetector.guess(it.trackingNumber).isNotEmpty() }
     }
 }

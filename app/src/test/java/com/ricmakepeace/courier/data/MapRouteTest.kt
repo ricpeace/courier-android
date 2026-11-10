@@ -100,4 +100,79 @@ class MapRouteTest {
         )
         assertEquals(3, stops.size)
     }
+
+    // Cleaning carrier location text before geocoding
+
+    @Test
+    fun cleansCarrierNoiseFromQueries() {
+        assertEquals("Bristol", MapRoute.cleanLocationQuery("Hub 3 - Bristol"))
+        assertEquals("Coventry", MapRoute.cleanLocationQuery("SORTING CENTRE - Coventry"))
+        assertEquals("Swindon", MapRoute.cleanLocationQuery("Depot 12: Swindon"))
+        assertEquals("Leeds", MapRoute.cleanLocationQuery("Leeds (Delivered to neighbour)"))
+        assertEquals("Leeds", MapRoute.cleanLocationQuery("Hub 3 - Leeds (left in porch)"))
+        assertEquals("Bristol Delivery Office", MapRoute.cleanLocationQuery("  Bristol   Delivery  Office "))
+        assertEquals("Swindon Mail Centre", MapRoute.cleanLocationQuery("Swindon Mail Centre"))
+        assertEquals("Koeln, Germany", MapRoute.cleanLocationQuery("Koeln, Germany"))
+    }
+
+    @Test
+    fun cleaningNeverLeavesNothing() {
+        assertEquals("(Delivered)", MapRoute.cleanLocationQuery("(Delivered)"))
+        assertEquals("Hub 3 -", MapRoute.cleanLocationQuery("Hub 3 -"))
+    }
+
+    @Test
+    fun looksUpCleanedNamesButKeepsTheCarriersText() {
+        val e = listOf(event("Out for delivery", "Hub 3 - Bristol (Van 12)"), event("Sorted", "Swindon Mail Centre"))
+        assertEquals(listOf("Bristol", "Swindon Mail Centre"), MapRoute.locationsToLookUp(e))
+        val stops = MapRoute.stops(e, mapOf("Bristol" to listOf(bristol), "Swindon Mail Centre" to listOf(swindon)))
+        assertEquals(listOf("Swindon Mail Centre", "Hub 3 - Bristol (Van 12)"), stops.map { it.location })
+        assertEquals(bristol, stops.last().point)
+    }
+
+    // Splitting the line at the ±180° meridian
+
+    private fun assertPoint(expected: GeoPoint, actual: GeoPoint) {
+        assertEquals(expected.lat, actual.lat, 1e-9)
+        assertEquals(expected.lon, actual.lon, 1e-9)
+    }
+
+    @Test
+    fun routeThatDoesNotCrossStaysWhole() {
+        assertEquals(listOf(listOf(bristol, swindon, koeln)), MapRoute.routeSegments(listOf(bristol, swindon, koeln)))
+        assertEquals(emptyList<List<GeoPoint>>(), MapRoute.routeSegments(emptyList()))
+        assertEquals(listOf(listOf(bristol)), MapRoute.routeSegments(listOf(bristol)))
+    }
+
+    @Test
+    fun eastboundCrossingSplitsAtPlus180() {
+        val segments = MapRoute.routeSegments(listOf(GeoPoint(0.0, 170.0), GeoPoint(10.0, -170.0)))
+        assertEquals(2, segments.size)
+        assertPoint(GeoPoint(5.0, 180.0), segments[0].last())
+        assertPoint(GeoPoint(5.0, -180.0), segments[1].first())
+        assertEquals(GeoPoint(0.0, 170.0), segments[0].first())
+        assertEquals(GeoPoint(10.0, -170.0), segments[1].last())
+    }
+
+    @Test
+    fun westboundCrossingSplitsAtMinus180() {
+        val segments = MapRoute.routeSegments(listOf(GeoPoint(10.0, -170.0), GeoPoint(0.0, 170.0)))
+        assertEquals(2, segments.size)
+        assertPoint(GeoPoint(5.0, -180.0), segments[0].last())
+        assertPoint(GeoPoint(5.0, 180.0), segments[1].first())
+    }
+
+    @Test
+    fun tokyoToLosAngelesAndBackCrossesTwice() {
+        val tokyo = GeoPoint(35.68, 139.69)
+        val la = GeoPoint(34.05, -118.24)
+        val segments = MapRoute.routeSegments(listOf(tokyo, la, tokyo))
+        assertEquals(3, segments.size)
+        // Tokyo to +180 | -180, Los Angeles, -180 | +180 to Tokyo.
+        assertEquals(listOf(2, 3, 2), segments.map { it.size })
+        // Both ways cross at the same latitude.
+        assertEquals(segments[0].last().lat, segments[2].first().lat, 1e-9)
+        assertEquals(listOf(180.0, -180.0), listOf(segments[0].last().lon, segments[1].first().lon))
+        assertEquals(listOf(-180.0, 180.0), listOf(segments[1].last().lon, segments[2].first().lon))
+    }
 }

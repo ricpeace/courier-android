@@ -58,6 +58,13 @@ class DeliveryRepository internal constructor(
     /** Last call to Parcel's list, successful or not (0 = never). */
     val lastAttempt: Long get() = prefs.getLong(KEY_LAST_ATTEMPT, 0)
 
+    /**
+     * Until when to leave Parcel alone after it said "too many requests" (0 = not limited). That
+     * happens when another app on the same key (Parcel on a Mac or iPhone) has used the shared
+     * hourly budget, which this device's own count can't see.
+     */
+    val rateLimitedUntil: Long get() = prefs.getLong(KEY_RATE_LIMITED_UNTIL, 0)
+
     var refreshSettings: RefreshSettings
         get() = RefreshSettings(
             interval = RefreshInterval.entries.firstOrNull { it.name == prefs.getString(KEY_INTERVAL, null) }
@@ -138,14 +145,27 @@ class DeliveryRepository internal constructor(
     /**
      * @param force ignore [minAgeMs] (pull to refresh).
      * @param reserve reads to leave untouched for the user; when set, a full budget skips quietly.
-     * @return null when skipped.
+     * @return null when skipped: too soon, budget kept in reserve, or (unless [force]) Parcel
+     *   recently said "too many requests" (see [rateLimitedUntil]).
      */
     suspend fun refresh(force: Boolean, reserve: Int = 0, minAgeMs: Long = 5 * MINUTE): RefreshResult? =
         // Off the main thread: saving, parsing and writing all touch the disk.
         withContext(Dispatchers.IO) {
             mutex.withLock {
                 val key = apiKey ?: throw ApiException("Add your Parcel API key in Settings.")
-                if (!force && clock.nowMillis() - lastUpdated < minAgeMs) return@withContext null
+                val now = clock.nowMillis()
+                if (!force && now - lastUpdated < minAgeMs) return@withContext null
+                val cooldown = rateLimitedUntil
+                if (now < cooldown) {
+                    if (!force) return@withContext null
+                    // Asking again now would very likely fail, and failed calls still count.
+                    val minutes = (cooldown - now + MINUTE - 1) / MINUTE
+                    throw ApiException(
+                        "Parcel is limiting requests for this API key, probably because another device used it. " +
+                            "Try again in $minutes min.",
+                        rateLimited = true,
+                    )
+                }
                 if (readsUsedThisHour() >= READ_LIMIT - reserve) {
                     if (reserve > 0) return@withContext null
                     throw ApiException(
@@ -156,10 +176,17 @@ class DeliveryRepository internal constructor(
                 record(KEY_READS)
                 prefs.edit { putLong(KEY_LAST_ATTEMPT, clock.nowMillis()) }
                 val previous = cachedDeliveries()
-                val json = client.fetchDeliveriesJson(key)
+                val json = try {
+                    client.fetchDeliveriesJson(key)
+                } catch (e: ApiException) {
+                    if (e.rateLimited) prefs.edit { putLong(KEY_RATE_LIMITED_UNTIL, clock.nowMillis() + RATE_LIMIT_COOLDOWN) }
+                    throw e
+                }
                 val current = parseDeliveries(json)
                 writeFileAtomically(deliveriesFile, json)
                 prefs.edit { putLong(KEY_LAST_UPDATED, clock.nowMillis()) }
+                // Forget mutes and dismissed live cards for parcels that have left Parcel's list.
+                pruneNotificationState(current.mapTo(HashSet()) { it.id })
                 RefreshResult(previous, current)
             }
         }
@@ -181,7 +208,8 @@ class DeliveryRepository internal constructor(
 
     private fun clearDeliveries() {
         deliveriesFile.delete()
-        prefs.edit { remove(KEY_LAST_UPDATED); remove(KEY_LAST_ATTEMPT) }
+        // A different key has its own budget, so a cooldown for the old one doesn't apply.
+        prefs.edit { remove(KEY_LAST_UPDATED); remove(KEY_LAST_ATTEMPT); remove(KEY_RATE_LIMITED_UNTIL) }
     }
 
     /** Serialised with [refresh], [replaceApiKey] and [signOut], so the quota check and its record can't interleave. */
@@ -240,11 +268,14 @@ class DeliveryRepository internal constructor(
         private const val MINUTE = 60_000L
         private const val HOUR = 60 * MINUTE
         private const val DAY = 24 * HOUR
+        /** How long to back off after Parcel answers "too many requests". */
+        internal const val RATE_LIMIT_COOLDOWN = 15 * MINUTE
 
         private const val KEY_API = "api_key"
         private const val KEY_NOTIFY = "notifications"
         private const val KEY_LAST_UPDATED = "last_updated"
         private const val KEY_LAST_ATTEMPT = "last_attempt"
+        private const val KEY_RATE_LIMITED_UNTIL = "rate_limited_until"
         private const val KEY_READS = "read_times"
         private const val KEY_ADDS = "add_times"
         private const val KEY_INTERVAL = "refresh_interval"
