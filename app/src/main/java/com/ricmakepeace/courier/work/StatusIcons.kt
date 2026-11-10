@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.core.graphics.withTranslation
 import androidx.compose.ui.graphics.vector.VectorGroup
 import androidx.compose.ui.graphics.vector.VectorPath
 import androidx.core.graphics.createBitmap
@@ -43,22 +44,21 @@ object StatusIcons {
     }
 
     private fun drawGroup(canvas: Canvas, group: VectorGroup, paint: Paint) {
-        canvas.save()
-        canvas.translate(group.translationX + group.pivotX, group.translationY + group.pivotY)
-        canvas.rotate(group.rotation)
-        canvas.scale(group.scaleX, group.scaleY)
-        canvas.translate(-group.pivotX, -group.pivotY)
-        for (node in group) {
-            when (node) {
-                is VectorGroup -> drawGroup(canvas, node, paint)
-                is VectorPath -> {
-                    val path = PathParser().addPathNodes(node.pathData).toPath().asAndroidPath()
-                    path.fillType = if (node.pathFillType == PathFillType.EvenOdd) Path.FillType.EVEN_ODD
-                    else Path.FillType.WINDING
-                    canvas.drawPath(path, paint)
+        canvas.withTranslation(group.translationX + group.pivotX, group.translationY + group.pivotY) {
+            rotate(group.rotation)
+            scale(group.scaleX, group.scaleY)
+            translate(-group.pivotX, -group.pivotY)
+            for (node in group) {
+                when (node) {
+                    is VectorGroup -> drawGroup(canvas, node, paint)
+                    is VectorPath -> {
+                        val path = PathParser().addPathNodes(node.pathData).toPath().asAndroidPath()
+                        path.fillType = if (node.pathFillType == PathFillType.EvenOdd) Path.FillType.EVEN_ODD
+                        else Path.FillType.WINDING
+                        canvas.drawPath(path, paint)
+                    }
                 }
             }
         }
-        canvas.restore()
     }
 }

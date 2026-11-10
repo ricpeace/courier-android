@@ -1,6 +1,7 @@
 package com.ricmakepeace.courier.work
 
 import android.Manifest
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -8,12 +9,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Bundle
 import android.text.format.DateFormat
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
-import androidx.core.os.bundleOf
 import com.ricmakepeace.courier.MainActivity
 import com.ricmakepeace.courier.R
 import com.ricmakepeace.courier.data.Alert
@@ -160,11 +161,11 @@ object Notifier {
             .setLocalOnly(alert.kind == AlertKind.MINOR) // only key moments and problems reach the watch
             .setSilent(quiet)
             .addAction(0, "Mute this delivery", actionIntent(context, NotificationActionReceiver.ACTION_MUTE, d))
-            .addExtras(bundleOf(EXTRA_ID to d.id))
+            .addExtras(idExtras(d))
         eventMillis(d)?.let { builder.setWhen(it).setShowWhen(true) }
         // The live card stays up; the alert is just the buzz, so let it tidy itself away.
         if (hasLive) builder.setTimeoutAfter(ALERT_TIMEOUT_WITH_LIVE_MS)
-        NotificationManagerCompat.from(context).notify(TAG_ALERT, d.id.hashCode(), builder.build())
+        NotificationManagerCompat.from(context).safeNotify(context, d.id.hashCode(), TAG_ALERT, builder.build())
     }
 
     private fun postLive(context: Context, d: Delivery, carrierName: String?) {
@@ -203,9 +204,9 @@ object Notifier {
             .setContentIntent(openIntent(context, d))
             .setDeleteIntent(actionIntent(context, NotificationActionReceiver.ACTION_LIVE_DISMISSED, d))
             .addAction(0, "Stop live updates", actionIntent(context, NotificationActionReceiver.ACTION_STOP_LIVE, d))
-            .addExtras(bundleOf(EXTRA_ID to d.id))
+            .addExtras(idExtras(d))
             .build()
-        NotificationManagerCompat.from(context).notify(TAG_LIVE, d.id.hashCode(), notification)
+        NotificationManagerCompat.from(context).safeNotify(context, d.id.hashCode(), TAG_LIVE, notification)
     }
 
     /** One tidy "3 delivery updates" entry instead of a loose stack (and one buzz on the watch). */
@@ -237,7 +238,25 @@ object Notifier {
                 ),
             )
             .build()
-        NotificationManagerCompat.from(context).notify(TAG_SUMMARY, 0, summary)
+        NotificationManagerCompat.from(context).safeNotify(context, 0, TAG_SUMMARY, summary)
+    }
+
+    /** Lets [syncLiveUpdatesNow] find each live card's delivery. */
+    private fun idExtras(d: Delivery) = Bundle().apply { putString(EXTRA_ID, d.id) }
+
+    /**
+     * The one place notifications are posted. Callers check [canNotify] first, but the permission
+     * can be revoked mid-run, so check again here and never let a SecurityException crash the app.
+     */
+    private fun NotificationManagerCompat.safeNotify(context: Context, id: Int, tag: String? = null, notification: Notification) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return
+        try {
+            notify(tag, id, notification)
+        } catch (_: SecurityException) {
+            // Permission withdrawn between the check and the post: drop this one.
+        }
     }
 
     /** Remove everything about one delivery (after muting it). */

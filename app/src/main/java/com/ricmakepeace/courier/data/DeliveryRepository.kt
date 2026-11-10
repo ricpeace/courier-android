@@ -177,13 +177,16 @@ class DeliveryRepository private constructor(context: Context) {
         prefs.edit { remove(KEY_LAST_UPDATED); remove(KEY_LAST_ATTEMPT) }
     }
 
-    suspend fun addDelivery(delivery: NewDelivery) {
-        val key = apiKey ?: throw ApiException("Add your Parcel API key in Settings.")
-        if (addsLeftToday() <= 0) {
-            throw ApiException("Parcel allows 20 new deliveries a day. Add this one on your Mac, or try tomorrow.")
+    /** Serialised with [refresh], [replaceApiKey] and [signOut], so the quota check and its record can't interleave. */
+    suspend fun addDelivery(delivery: NewDelivery) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val key = apiKey ?: throw ApiException("Add your Parcel API key in Settings.")
+            if (addsLeftToday() <= 0) {
+                throw ApiException("Parcel allows 20 new deliveries a day. Add this one on your Mac, or try tomorrow.")
+            }
+            record(KEY_ADDS)
+            ParcelApi.addDelivery(key, delivery)
         }
-        record(KEY_ADDS)
-        ParcelApi.addDelivery(key, delivery)
     }
 
     /** Carrier list is public and changes daily at most, so cache it for a day. */
@@ -220,7 +223,8 @@ class DeliveryRepository private constructor(context: Context) {
     private fun record(key: String) {
         val window = if (key == KEY_ADDS) DAY else HOUR
         val times = recent(key, window) + System.currentTimeMillis()
-        prefs.edit(commit = true) { putString(key, times.joinToString(",")) }
+        // apply() updates the in-memory copy at once, so the next check in this process sees it.
+        prefs.edit { putString(key, times.joinToString(",")) }
     }
 
     companion object {

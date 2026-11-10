@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Android 11 and lower. android:allowBackup="false" already turns backup off there; this keeps the
+    Parcel API key excluded even if backup is ever turned on. Android 12+ uses data_extraction_rules.xml.
+-->
+<full-backup-content>
+    <exclude domain="sharedpref" path="courier.xml" />
+</full-backup-content>

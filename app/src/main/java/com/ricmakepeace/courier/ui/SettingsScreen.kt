@@ -27,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -49,6 +50,7 @@ import com.ricmakepeace.courier.data.NotificationSettings
 import com.ricmakepeace.courier.data.NotifyLevel
 import com.ricmakepeace.courier.data.RefreshInterval
 import com.ricmakepeace.courier.work.Notifier
+import android.annotation.SuppressLint
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
@@ -80,7 +82,8 @@ fun SettingsScreen(
     onRefreshSettingsChange: (RefreshSettings) -> Unit,
 ) {
     val uri = LocalUriHandler.current
-    var keyInput by rememberSaveable { mutableStateOf("") }
+    // Plain remember, not rememberSaveable: the key must never be written to the saved-state Bundle.
+    var keyInput by remember { mutableStateOf("") }
     var showKey by rememberSaveable { mutableStateOf(false) }
 
     Scaffold(
@@ -365,6 +368,8 @@ private fun NotificationOptions(s: NotificationSettings, onChange: (Notification
                         onCheckedChange = { onChange(s.copy(liveUpdates = it)) },
                         onClick = if (s.liveUpdates && !allowed) {
                             {
+                                // Only reachable on API 36+: the "live" row is added when liveSupported.
+                                @SuppressLint("InlinedApi")
                                 val promotion = Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS)
                                     .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
                                 val general = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
