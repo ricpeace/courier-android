@@ -72,7 +72,7 @@ class OnDeviceAi internal constructor(
     private val statusTimeoutMs: Long = STATUS_TIMEOUT_MS,
     private val generateTimeoutMs: Long = GENERATE_TIMEOUT_MS,
     private val now: () -> Long = System::currentTimeMillis,
-    private val log: (String) -> Unit = { Log.w(TAG, it) },
+    private val log: (String, Throwable?) -> Unit = { message, error -> Log.w(TAG, message, error) },
 ) {
     /** Calls into the SDK run here, so a stuck call can be abandoned at the time limit. */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -128,7 +128,7 @@ class OnDeviceAi internal constructor(
             null -> failure ?: "AICore gave no answer"
             else -> "AICore gave an unexpected answer ($status)"
         }
-        problem?.let { log("Not using on-device AI: $it") }
+        problem?.let { log("Not using on-device AI: $it", null) }
         when (status) {
             FeatureStatus.AVAILABLE -> ready = true
             // Another app may fetch the model later; look again then, but never start a download.
@@ -164,7 +164,7 @@ class OnDeviceAi internal constructor(
         if (!isAvailable()) return null
         return generateLock.withLock {
             if (tripped) return@withLock null
-            val answer = guarded(generateTimeoutMs, onFail = { log("On-device AI request failed: $it") }) {
+            val answer = guarded(generateTimeoutMs, onFail = { log("On-device AI request failed: $it", null) }) {
                 engineOrNull()?.generate(prompt)
             }
             if (answer == null) {
@@ -195,9 +195,11 @@ class OnDeviceAi internal constructor(
             null // only the SDK's own call was cancelled: just a failure
         } catch (e: Error) {
             tripped = true
+            log("AICore call threw", e)
             onFail("AICore error: $e")
             null
         } catch (t: Throwable) {
+            log("AICore call threw", t)
             onFail("AICore error: $t")
             null
         } finally {

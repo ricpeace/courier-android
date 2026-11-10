@@ -168,7 +168,7 @@ fun SettingsScreen(
                 CheckFrequency(refreshSettings, nextCheckAt, closeWatchCount, onRefreshSettingsChange)
             }
 
-            SectionHeader("On-device AI")
+            SectionHeader("On-device AI (Experimental)")
             GroupedItem(index = 0, count = 1) {
                 SwitchRow(
                     title = "Gemini Nano helpers",

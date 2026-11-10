@@ -63,7 +63,7 @@ class OnDeviceAiTest {
         statusTimeoutMs = 200,
         generateTimeoutMs = 200,
         now = now,
-        log = {},
+        log = { _, _ -> },
     )
 
     private suspend fun assertAllNull(ai: OnDeviceAi) {
