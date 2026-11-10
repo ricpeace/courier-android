@@ -3,6 +3,7 @@ package com.ricmakepeace.courier
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.ricmakepeace.courier.data.AiDownload
 import com.ricmakepeace.courier.data.AiPrompts
 import com.ricmakepeace.courier.data.ApiException
 import com.ricmakepeace.courier.data.Carrier
@@ -27,6 +28,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
+/** Bytes downloaded so far and in all ([totalBytes] is 0 when AICore doesn't say). */
+data class AiDownloadProgress(val bytesDownloaded: Long = 0, val totalBytes: Long = 0)
 
 data class UiState(
     val hasKey: Boolean = false,
@@ -58,6 +62,10 @@ data class UiState(
     val aiChecking: Boolean = false,
     /** Why the AI isn't ready, when switched on but unavailable (shown in Settings). */
     val aiProblem: String? = null,
+    /** The phone can download Gemini Nano: Settings offers a button (the app never downloads unasked). */
+    val aiDownloadable: Boolean = false,
+    /** The download the user started, while it runs; null otherwise. */
+    val aiDownload: AiDownloadProgress? = null,
 ) {
     /** What the screens show: any demo deliveries, then Parcel's. Worked out once per state. */
     val visibleDeliveries: List<Delivery> = if (demoDeliveries.isEmpty()) deliveries else demoDeliveries + deliveries
@@ -300,15 +308,45 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setOnDeviceAi(enabled: Boolean) {
         repo.onDeviceAiEnabled = enabled
         _state.update { it.copy(aiEnabled = enabled) }
-        if (!enabled) clearAiSuggestion()
+        if (!enabled) {
+            clearAiSuggestion()
+            downloadJob?.cancel()
+        }
         // Switching it on is the user's retry: forget earlier failures and ask AICore afresh.
         checkAi(fresh = enabled)
+    }
+
+    private var downloadJob: Job? = null
+
+    /** The user tapped "Download Gemini Nano" in Settings: the only way the model is ever downloaded. */
+    fun downloadAiModel() {
+        if (downloadJob?.isActive == true || !repo.onDeviceAiEnabled) return
+        _state.update { it.copy(aiDownload = AiDownloadProgress()) }
+        downloadJob = viewModelScope.launch {
+            var failure: String? = null
+            try {
+                ai.download().collect { step ->
+                    when (step) {
+                        is AiDownload.Started -> _state.update { it.copy(aiDownload = AiDownloadProgress(0, step.totalBytes)) }
+                        is AiDownload.Progress -> _state.update {
+                            it.copy(aiDownload = (it.aiDownload ?: AiDownloadProgress()).copy(bytesDownloaded = step.bytesDownloaded))
+                        }
+                        AiDownload.Done -> Unit
+                        is AiDownload.Failed -> failure = step.reason
+                    }
+                }
+            } finally {
+                _state.update { it.copy(aiDownload = null) }
+            }
+            failure?.let { _messages.send("Couldn't download Gemini Nano: $it") }
+            checkAi(fresh = true)
+        }
     }
 
     /** Asks AICore (only when switched on) whether Gemini Nano is ready, for [UiState.aiAvailable]. */
     private fun checkAi(fresh: Boolean = false) {
         if (!repo.onDeviceAiEnabled) {
-            _state.update { it.copy(aiAvailable = false, aiChecking = false, aiProblem = null) }
+            _state.update { it.copy(aiAvailable = false, aiChecking = false, aiProblem = null, aiDownloadable = false, aiDownload = null) }
             return
         }
         _state.update { it.copy(aiChecking = true) }
@@ -316,7 +354,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (fresh) ai.reset()
             val ready = ai.isAvailable()
             _state.update {
-                it.copy(aiAvailable = ready && repo.onDeviceAiEnabled, aiChecking = false, aiProblem = if (ready) null else ai.problem)
+                it.copy(
+                    aiAvailable = ready && repo.onDeviceAiEnabled,
+                    aiChecking = false,
+                    aiProblem = if (ready) null else ai.problem,
+                    aiDownloadable = !ready && ai.isDownloadable,
+                )
             }
         }
     }

@@ -1,6 +1,8 @@
 package com.ricmakepeace.courier.data
 
+import android.annotation.SuppressLint
 import android.util.Log
+import com.google.mlkit.genai.common.DownloadStatus
 import com.google.mlkit.genai.common.FeatureStatus
 import com.google.mlkit.genai.prompt.Generation
 import com.google.mlkit.genai.prompt.GenerativeModel
@@ -13,6 +15,12 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
@@ -28,9 +36,21 @@ interface AiEngine {
 
     /** The model's answer to [prompt], or null if it gave none. */
     suspend fun generate(prompt: String): String?
+
+    /** Downloads the model into AICore (or follows a download already running). */
+    fun download(): Flow<AiDownload>
 }
 
-/** Gemini Nano via ML Kit GenAI. Never downloads the model: it is only used if the phone already has it. */
+/** Progress of a model download the user asked for. */
+sealed interface AiDownload {
+    /** [totalBytes] is 0 when AICore doesn't say. */
+    data class Started(val totalBytes: Long) : AiDownload
+    data class Progress(val bytesDownloaded: Long) : AiDownload
+    data object Done : AiDownload
+    data class Failed(val reason: String) : AiDownload
+}
+
+/** Gemini Nano via ML Kit GenAI. Downloads the model only through [download], i.e. when the user asks. */
 private class MlKitAiEngine : AiEngine {
     private val model: GenerativeModel by lazy { Generation.getClient() }
 
@@ -43,6 +63,26 @@ private class MlKitAiEngine : AiEngine {
         }
         return model.generateContent(request).candidates.firstOrNull()?.text
     }
+
+    override fun download(): Flow<AiDownload> = flow {
+        emitAll(
+            model.download().mapNotNull { s ->
+                when (s) {
+                    is DownloadStatus.DownloadStarted -> AiDownload.Started(s.bytesToDownload)
+                    is DownloadStatus.DownloadProgress -> AiDownload.Progress(s.totalBytesDownloaded)
+                    is DownloadStatus.DownloadCompleted -> AiDownload.Done
+                    is DownloadStatus.DownloadFailed -> AiDownload.Failed(s.e.message ?: "error ${s.e.errorCode}")
+                    else -> null
+                }
+            },
+        )
+    }
+}
+
+/** The app logs with android.util.Log; it doesn't use Timber. */
+@SuppressLint("LogNotTimber")
+private fun logWarning(message: String, error: Throwable?) {
+    Log.w("OnDeviceAi", message, error)
 }
 
 /** What the model found in a dispatch email or text. Every field is optional and already checked. */
@@ -63,6 +103,7 @@ data class ExtractedDelivery(
  *   check. "Downloadable" or "downloading" is asked again after [RECHECK_MS].
  * - Each request has a hard time limit, and [MAX_FAILURES] failures in a row also trip the breaker.
  *   Requests run one at a time (the model handles one anyway).
+ * - The model is only downloaded through [download], which only the user's tap in Settings calls.
  * - [reset] (the user switching it on again) clears the breaker for a fresh check, and [problem]
  *   says why the last check failed, for Settings.
  */
@@ -72,7 +113,7 @@ class OnDeviceAi internal constructor(
     private val statusTimeoutMs: Long = STATUS_TIMEOUT_MS,
     private val generateTimeoutMs: Long = GENERATE_TIMEOUT_MS,
     private val now: () -> Long = System::currentTimeMillis,
-    private val log: (String, Throwable?) -> Unit = { message, error -> Log.w(TAG, message, error) },
+    private val log: (String, Throwable?) -> Unit = ::logWarning,
 ) {
     /** Calls into the SDK run here, so a stuck call can be abandoned at the time limit. */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -88,6 +129,26 @@ class OnDeviceAi internal constructor(
     /** True once the circuit breaker has switched the AI off for this process. */
     val isTripped: Boolean get() = tripped
 
+    /** The last answer from AICore's status check (a [FeatureStatus] value), if any. */
+    @Volatile private var lastStatus: Int? = null
+
+    /** AICore said the model could be downloaded (or is downloading): Settings offers the download. */
+    val isDownloadable: Boolean
+        get() = !ready && !tripped && (lastStatus == FeatureStatus.DOWNLOADABLE || lastStatus == FeatureStatus.DOWNLOADING)
+
+    /**
+     * Downloads Gemini Nano into AICore, which keeps it for any app. Only for the user's own tap.
+     * Never throws: problems arrive as [AiDownload.Failed]. Afterwards, [reset] and check again.
+     */
+    fun download(): Flow<AiDownload> = flow {
+        val engine = engineOrNull() ?: return@flow emit(AiDownload.Failed("AICore isn't reachable"))
+        emitAll(engine.download())
+    }.catch { e ->
+        if (e is CancellationException) throw e
+        log("Model download failed", e)
+        emit(AiDownload.Failed(e.message ?: e.toString()))
+    }.flowOn(Dispatchers.Default)
+
     /** Why the last availability check said no, in plain words; null if it said yes or hasn't run. */
     @Volatile var problem: String? = null
         private set
@@ -99,6 +160,7 @@ class OnDeviceAi internal constructor(
             ready = false
             notReadyUntil = 0
             problem = null
+            lastStatus = null
         }
         generateLock.withLock { failures = 0 }
     }
@@ -120,6 +182,7 @@ class OnDeviceAi internal constructor(
     private suspend fun probe(): Boolean {
         var failure: String? = null
         val status = guarded(statusTimeoutMs, onFail = { failure = it }) { engineOrNull()?.checkStatus() }
+        lastStatus = status
         problem = when (status) {
             FeatureStatus.AVAILABLE -> null
             FeatureStatus.DOWNLOADABLE -> "the Gemini Nano model isn't downloaded on this phone yet"
@@ -131,7 +194,7 @@ class OnDeviceAi internal constructor(
         problem?.let { log("Not using on-device AI: $it", null) }
         when (status) {
             FeatureStatus.AVAILABLE -> ready = true
-            // Another app may fetch the model later; look again then, but never start a download.
+            // The user (or another app) may fetch the model; look again then. Never downloaded unasked.
             FeatureStatus.DOWNLOADABLE, FeatureStatus.DOWNLOADING -> notReadyUntil = now() + RECHECK_MS
             else -> tripped = true // UNAVAILABLE, an error, a timeout or an unknown answer
         }
@@ -208,7 +271,6 @@ class OnDeviceAi internal constructor(
     }
 
     companion object {
-        private const val TAG = "OnDeviceAi"
         internal const val STATUS_TIMEOUT_MS = 1_500L
         internal const val GENERATE_TIMEOUT_MS = 6_000L
         internal const val RECHECK_MS = 30 * 60_000L

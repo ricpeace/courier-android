@@ -143,6 +143,9 @@ fun CourierApp(vm: MainViewModel) {
                     aiAvailable = state.aiAvailable,
                     aiChecking = state.aiChecking,
                     aiProblem = state.aiProblem,
+                    aiDownloadable = state.aiDownloadable,
+                    aiDownload = state.aiDownload,
+                    onDownloadAi = vm::downloadAiModel,
                     onToggleAi = vm::setOnDeviceAi,
                 )
                 current.startsWith(DETAIL) -> {

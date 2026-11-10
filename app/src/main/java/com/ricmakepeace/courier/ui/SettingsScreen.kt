@@ -38,6 +38,9 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import android.text.format.DateFormat
+import android.text.format.Formatter
+import androidx.compose.material3.LinearProgressIndicator
+import com.ricmakepeace.courier.AiDownloadProgress
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -84,6 +87,10 @@ fun SettingsScreen(
     aiAvailable: Boolean,
     aiChecking: Boolean,
     aiProblem: String?,
+    aiDownloadable: Boolean,
+    /** The model download in progress, or null. */
+    aiDownload: AiDownloadProgress?,
+    onDownloadAi: () -> Unit,
     onToggleAi: (Boolean) -> Unit,
 ) {
     val uri = LocalUriHandler.current
@@ -169,7 +176,9 @@ fun SettingsScreen(
             }
 
             SectionHeader("On-device AI (Experimental)")
-            GroupedItem(index = 0, count = 1) {
+            // Offered only when AICore says the model can be fetched; the app never downloads it unasked.
+            val showDownload = aiEnabled && !aiAvailable && (aiDownloadable || aiDownload != null)
+            GroupedItem(index = 0, count = if (showDownload) 2 else 1) {
                 SwitchRow(
                     title = "Gemini Nano helpers",
                     subtitle = "Reads dispatch emails, explains statuses, places hard-to-find depots",
@@ -177,11 +186,23 @@ fun SettingsScreen(
                     onCheckedChange = onToggleAi,
                 )
             }
+            if (showDownload) {
+                GroupedItem(index = 1, count = 2) {
+                    if (aiDownload == null) {
+                        LinkRow("Download Gemini Nano", onClick = onDownloadAi)
+                    } else {
+                        DownloadProgressRow(aiDownload)
+                    }
+                }
+            }
             SectionFooter(
                 when {
                     !aiEnabled -> "Uses Gemini Nano on this phone, if it has it. Nothing is sent anywhere. Off by default."
                     aiChecking -> "Checking whether this phone has Gemini Nano…"
                     aiAvailable -> "Ready. Runs on this phone only; nothing is sent anywhere. Answers may be wrong, so check them."
+                    aiDownload != null -> "Android downloads it in the background and keeps it for any app that uses it. You can leave this screen."
+                    aiDownloadable -> "Gemini Nano isn't on this phone yet. Download it once, ideally on Wi-Fi; Android keeps it " +
+                        "for any app that uses it. Until then Courier works as it does with this off."
                     else -> "Gemini Nano isn't ready on this phone" + (aiProblem?.let { " ($it)" } ?: "") +
                         ", so Courier works as it does with this off. Switch it off and on to check again."
                 },
@@ -208,6 +229,29 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun DownloadProgressRow(progress: AiDownloadProgress) {
+    val context = LocalContext.current
+    val total = progress.totalBytes
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
+        Text(
+            if (total > 0) {
+                "Downloading… ${Formatter.formatShortFileSize(context, progress.bytesDownloaded)} of " +
+                    Formatter.formatShortFileSize(context, total)
+            } else {
+                "Downloading…"
+            },
+            style = MaterialTheme.typography.bodyLarge,
+        )
+        val bar = Modifier.fillMaxWidth().padding(top = 10.dp)
+        if (total > 0) {
+            LinearProgressIndicator(progress = { (progress.bytesDownloaded.toFloat() / total).coerceIn(0f, 1f) }, modifier = bar)
+        } else {
+            LinearProgressIndicator(modifier = bar)
         }
     }
 }

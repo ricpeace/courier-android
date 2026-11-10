@@ -5,6 +5,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
@@ -45,11 +50,13 @@ class OnDeviceAiTest {
     private class FakeEngine(
         val status: suspend () -> Int = { FeatureStatus.AVAILABLE },
         val answer: suspend (String) -> String? = { null },
+        val downloads: () -> Flow<AiDownload> = { emptyFlow() },
     ) : AiEngine {
         var statusCalls = 0
         var generateCalls = 0
         override suspend fun checkStatus(): Int { statusCalls++; return status() }
         override suspend fun generate(prompt: String): String? { generateCalls++; return answer(prompt) }
+        override fun download(): Flow<AiDownload> = downloads()
     }
 
     private fun ai(
@@ -163,6 +170,39 @@ class OnDeviceAiTest {
         assertTrue(ai.isAvailable())
         assertNull(ai.problem)
         assertEquals(2, engine.statusCalls)
+    }
+
+    @Test fun downloadIsOfferedOnlyWhenAiCoreSaysSo() = runBlocking {
+        val downloadable = ai(FakeEngine(status = { FeatureStatus.DOWNLOADABLE }))
+        assertFalse(downloadable.isAvailable())
+        assertTrue(downloadable.isDownloadable)
+        val unavailable = ai(FakeEngine(status = { FeatureStatus.UNAVAILABLE }))
+        assertFalse(unavailable.isAvailable())
+        assertFalse(unavailable.isDownloadable)
+        val ready = ai(FakeEngine())
+        assertTrue(ready.isAvailable())
+        assertFalse(ready.isDownloadable)
+    }
+
+    @Test fun downloadPassesProgressThroughThenAFreshCheckFindsTheModel() = runBlocking {
+        var status = FeatureStatus.DOWNLOADABLE
+        val steps = listOf(AiDownload.Started(100), AiDownload.Progress(40), AiDownload.Progress(100), AiDownload.Done)
+        val ai = ai(FakeEngine(status = { status }, downloads = { flow { steps.forEach { emit(it) }; status = FeatureStatus.AVAILABLE } }))
+        assertFalse(ai.isAvailable())
+        assertEquals(steps, ai.download().toList())
+        ai.reset()
+        assertTrue(ai.isAvailable())
+    }
+
+    @Test fun downloadErrorsBecomeFailedNotExceptions() = runBlocking {
+        val throwing = ai(FakeEngine(downloads = { flow { emit(AiDownload.Started(10)); throw IllegalStateException("no network") } }))
+        val steps = throwing.download().toList()
+        assertEquals(AiDownload.Started(10), steps.first())
+        assertEquals(AiDownload.Failed("no network"), steps.last())
+        val noClient = ai(FakeEngine(), onCreate = { throw NoClassDefFoundError("aicore") })
+        assertTrue(noClient.download().toList().single() is AiDownload.Failed)
+        val failed = ai(FakeEngine(downloads = { flowOf(AiDownload.Failed("storage full")) }))
+        assertEquals(listOf(AiDownload.Failed("storage full")), failed.download().toList())
     }
 
     @Test fun generationFailuresReturnNullAndEventuallyTrip() = runBlocking {
