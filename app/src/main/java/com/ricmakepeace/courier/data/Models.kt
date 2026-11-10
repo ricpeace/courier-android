@@ -2,17 +2,20 @@ package com.ricmakepeace.courier.data
 
 import org.json.JSONObject
 
-/** Parcel's status codes, as documented at parcelapp.net/help/api-view-deliveries.html */
-enum class DeliveryStatus(val code: Int, val label: String) {
-    DELIVERED(0, "Delivered"),
-    FROZEN(1, "No recent updates"),
-    IN_TRANSIT(2, "In transit"),
-    READY_FOR_PICKUP(3, "Ready for pickup"),
-    OUT_FOR_DELIVERY(4, "Out for delivery"),
-    NOT_FOUND(5, "Not found"),
-    FAILED_ATTEMPT(6, "Delivery attempt failed"),
-    EXCEPTION(7, "Needs attention"),
-    INFO_RECEIVED(8, "Label created");
+/**
+ * Parcel's status codes, as documented at parcelapp.net/help/api-view-deliveries.html.
+ * [colorArgb] is the status's accent colour (0xAARRGGBB), shared by the screens and notifications.
+ */
+enum class DeliveryStatus(val code: Int, val label: String, val colorArgb: Int) {
+    DELIVERED(0, "Delivered", 0xFF34C759.toInt()),
+    FROZEN(1, "No recent updates", 0xFF8E8E93.toInt()),
+    IN_TRANSIT(2, "In transit", 0xFF2F6BFF.toInt()),
+    READY_FOR_PICKUP(3, "Ready for pickup", 0xFFAF52DE.toInt()),
+    OUT_FOR_DELIVERY(4, "Out for delivery", 0xFFFF9500.toInt()),
+    NOT_FOUND(5, "Not found", 0xFF8E8E93.toInt()),
+    FAILED_ATTEMPT(6, "Delivery attempt failed", 0xFFFF3B30.toInt()),
+    EXCEPTION(7, "Needs attention", 0xFFFF3B30.toInt()),
+    INFO_RECEIVED(8, "Label created", 0xFF30B0C7.toInt());
 
     companion object {
         fun fromCode(code: Int) = entries.firstOrNull { it.code == code } ?: NOT_FOUND
@@ -42,12 +45,17 @@ data class Delivery(
     val id: String get() = "$carrierCode|$trackingNumber"
     val latestEvent: DeliveryEvent? get() = events.firstOrNull()
 
-    /** When Parcel expects it: the exact timestamp when there is one, otherwise the date text. */
-    val expectedStart: DateParse.Parsed?
-        get() = timestampExpected?.let(DateParse::fromEpoch) ?: DateParse.parse(dateExpected)
+    /**
+     * When Parcel expects it: the exact timestamp when there is one, otherwise the date text.
+     * Parsed once per delivery (lists sort and redraw often); not part of equals/hashCode.
+     */
+    val expectedStart: DateParse.Parsed? by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        timestampExpected?.let(DateParse::fromEpoch) ?: DateParse.parse(dateExpected)
+    }
 
-    val expectedEnd: DateParse.Parsed?
-        get() = timestampExpectedEnd?.let(DateParse::fromEpoch) ?: DateParse.parse(dateExpectedEnd)
+    val expectedEnd: DateParse.Parsed? by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        timestampExpectedEnd?.let(DateParse::fromEpoch) ?: DateParse.parse(dateExpectedEnd)
+    }
 }
 
 data class Carrier(

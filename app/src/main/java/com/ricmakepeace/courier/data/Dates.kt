@@ -1,13 +1,11 @@
-package com.ricmakepeace.courier.ui
+package com.ricmakepeace.courier.data
 
-import com.ricmakepeace.courier.data.DateParse
-import com.ricmakepeace.courier.data.Delivery
-import com.ricmakepeace.courier.data.DeliveryStatus
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.time.temporal.ChronoUnit
 
+/** Plain-English dates for the screens and notifications (pure java.time, no Android UI). */
 object Dates {
     private val dayFormat get() = DateTimeFormatter.ofPattern("EEE d MMM")
     private val timeFormat get() = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)

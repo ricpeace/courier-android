@@ -16,7 +16,7 @@ import androidx.compose.ui.graphics.vector.VectorPath
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.drawable.IconCompat
 import com.ricmakepeace.courier.data.DeliveryStatus
-import com.ricmakepeace.courier.ui.icon
+import com.ricmakepeace.courier.data.icon
 import java.util.concurrent.ConcurrentHashMap
 
 /**

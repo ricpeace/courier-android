@@ -127,7 +127,10 @@ object NotificationRules {
     /** Status-bar chip: Android shows up to about 7 characters. */
     fun chipText(d: Delivery, today: LocalDate, is24Hour: Boolean): String {
         val window = timeWindowToday(d, today, is24Hour) ?: return "Today"
+        if (window.length <= 7) return window
         // Too long for the chip ("10:30–11:30am"): show just the start ("10:30am").
-        return if (window.length <= 7) window else clock(d.expectedStart!!.dateTime, is24Hour)
+        // A window means expectedStart is set; the fallback only keeps the compiler happy.
+        val start = d.expectedStart?.dateTime ?: return window
+        return clock(start, is24Hour)
     }
 }

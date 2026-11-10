@@ -39,6 +39,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ricmakepeace.courier.UiState
+import com.ricmakepeace.courier.data.Dates
 import com.ricmakepeace.courier.data.Delivery
 import com.ricmakepeace.courier.data.DeliveryStatus
 
@@ -128,7 +129,15 @@ private fun LazyListScope.deliverySection(
 ) {
     if (items.isEmpty()) return
     item(key = "section-$title") { SectionHeader(title) }
-    itemsIndexed(items, key = { i, d -> "$title-$i-${d.id}" }) { i, d ->
+    // Keyed by delivery, not position, so rows keep their identity when the order changes.
+    // A repeated id (not expected from Parcel) gets a suffix instead of crashing the list.
+    val seen = HashMap<String, Int>()
+    val keys = items.map { d ->
+        val n = (seen[d.id] ?: 0) + 1
+        seen[d.id] = n
+        if (n == 1) "$title-${d.id}" else "$title-${d.id}#$n"
+    }
+    itemsIndexed(items, key = { i, _ -> keys[i] }) { i, d ->
         GroupedItem(index = i, count = items.size, dividerInset = 68.dp) {
             DeliveryRow(d, carrierNames[d.carrierCode], onClick = { onOpen(d) })
         }

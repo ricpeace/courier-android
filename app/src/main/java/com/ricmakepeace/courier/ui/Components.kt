@@ -16,15 +16,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
-import androidx.compose.material.icons.rounded.AcUnit
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.DeliveryDining
-import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.Inventory2
-import androidx.compose.material.icons.rounded.LocalShipping
-import androidx.compose.material.icons.rounded.SearchOff
-import androidx.compose.material.icons.rounded.Storefront
-import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -36,7 +27,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -44,30 +34,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ricmakepeace.courier.data.DeliveryStatus
-
-val DeliveryStatus.color: Color
-    get() = when (this) {
-        DeliveryStatus.DELIVERED -> Color(0xFF34C759)
-        DeliveryStatus.IN_TRANSIT -> Color(0xFF2F6BFF)
-        DeliveryStatus.OUT_FOR_DELIVERY -> Color(0xFFFF9500)
-        DeliveryStatus.READY_FOR_PICKUP -> Color(0xFFAF52DE)
-        DeliveryStatus.INFO_RECEIVED -> Color(0xFF30B0C7)
-        DeliveryStatus.FAILED_ATTEMPT, DeliveryStatus.EXCEPTION -> Color(0xFFFF3B30)
-        DeliveryStatus.FROZEN, DeliveryStatus.NOT_FOUND -> Color(0xFF8E8E93)
-    }
-
-val DeliveryStatus.icon: ImageVector
-    get() = when (this) {
-        DeliveryStatus.DELIVERED -> Icons.Rounded.Check
-        DeliveryStatus.IN_TRANSIT -> Icons.Rounded.LocalShipping
-        DeliveryStatus.OUT_FOR_DELIVERY -> Icons.Rounded.DeliveryDining
-        DeliveryStatus.READY_FOR_PICKUP -> Icons.Rounded.Storefront
-        DeliveryStatus.INFO_RECEIVED -> Icons.Rounded.Inventory2
-        DeliveryStatus.FAILED_ATTEMPT -> Icons.Rounded.ErrorOutline
-        DeliveryStatus.EXCEPTION -> Icons.Rounded.Warning
-        DeliveryStatus.FROZEN -> Icons.Rounded.AcUnit
-        DeliveryStatus.NOT_FOUND -> Icons.Rounded.SearchOff
-    }
+import com.ricmakepeace.courier.data.icon
 
 @Composable
 fun StatusIcon(status: DeliveryStatus, size: Dp = 40.dp) {

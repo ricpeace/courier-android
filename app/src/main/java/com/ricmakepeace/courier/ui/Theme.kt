@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.ricmakepeace.courier.data.DeliveryStatus
 
 // iOS-style grouped look: soft grey page, white cards, thin separators.
 private val Light = lightColorScheme(
@@ -43,6 +44,9 @@ private val Dark = darkColorScheme(
     outlineVariant = Color(0xFF38383A),
     error = Color(0xFFFF453A),
 )
+
+/** The status's accent colour, defined once on [DeliveryStatus] so notifications use the same one. */
+val DeliveryStatus.color: Color get() = Color(colorArgb)
 
 private val base = Typography()
 private val AppTypography = base.copy(

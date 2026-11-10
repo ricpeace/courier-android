@@ -11,7 +11,6 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.text.format.DateFormat
-import androidx.compose.ui.graphics.toArgb
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -20,12 +19,11 @@ import com.ricmakepeace.courier.R
 import com.ricmakepeace.courier.data.Alert
 import com.ricmakepeace.courier.data.AlertKind
 import com.ricmakepeace.courier.data.DateParse
+import com.ricmakepeace.courier.data.Dates
 import com.ricmakepeace.courier.data.Delivery
 import com.ricmakepeace.courier.data.DeliveryRepository
 import com.ricmakepeace.courier.data.DeliveryStatus
 import com.ricmakepeace.courier.data.NotificationRules
-import com.ricmakepeace.courier.ui.Dates
-import com.ricmakepeace.courier.ui.color
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
@@ -149,7 +147,7 @@ object Notifier {
         val headline = NotificationRules.headline(d, today, is24)
         val builder = NotificationCompat.Builder(context, channel)
             .setSmallIcon(StatusIcons.forStatus(d.status))
-            .setColor(d.status.color.toArgb())
+            .setColor(d.status.colorArgb)
             .setContentTitle(d.description)
             .setContentText(headline)
             .setStyle(NotificationCompat.BigTextStyle().bigText(listOf(headline, details).filter { it.isNotBlank() }.joinToString("\n")))
@@ -177,7 +175,7 @@ object Notifier {
             d.latestEvent?.text?.takeIf { it.isNotBlank() && it != d.status.label },
         ).joinToString(" · ").ifBlank { d.status.label }
 
-        val faded = (d.status.color.toArgb() and 0x00FFFFFF) or 0x66000000
+        val faded = (d.status.colorArgb and 0x00FFFFFF) or 0x66000000
         val style = NotificationCompat.ProgressStyle()
             .setStyledByProgress(true)
             .setProgressSegments(
@@ -189,7 +187,7 @@ object Notifier {
 
         val notification = NotificationCompat.Builder(context, CH_LIVE)
             .setSmallIcon(StatusIcons.forStatus(d.status))
-            .setColor(d.status.color.toArgb())
+            .setColor(d.status.colorArgb)
             .setContentTitle(d.description)
             .setContentText(text)
             .setSubText(carrierName ?: d.status.label)

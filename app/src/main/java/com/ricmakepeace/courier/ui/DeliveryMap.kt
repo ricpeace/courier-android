@@ -28,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -35,6 +36,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +54,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.ricmakepeace.courier.data.Dates
 import com.ricmakepeace.courier.data.Delivery
 import com.ricmakepeace.courier.data.DeliveryEvent
 import com.ricmakepeace.courier.data.GeoPoint
@@ -156,7 +159,8 @@ fun DeliveryMapCard(delivery: Delivery, stops: List<RouteStop>) {
     Box(Modifier.padding(top = 16.dp)) {
         GroupedItem(index = 0, count = 1) {
             Box(Modifier.fillMaxWidth().height(200.dp)) {
-                RouteMap(stops, accent, modifier = Modifier.fillMaxSize())
+                // Paused under the full-screen map, so only one map renders at a time.
+                RouteMap(stops, accent, paused = fullScreen, modifier = Modifier.fillMaxSize())
                 // The small map is a preview: any tap opens the full-screen one.
                 Box(
                     Modifier
@@ -339,6 +343,8 @@ private fun RouteMap(
     modifier: Modifier = Modifier,
     /** Given for the full-screen map: gestures, tapping and stepping through stops. Null for the preview. */
     controller: RouteMapController? = null,
+    /** Stops drawing (MapView.onPause) while true, e.g. while hidden under the full-screen map. */
+    paused: Boolean = false,
 ) = key(stops, accent) {
     val interactive = controller != null
     val context = LocalContext.current
@@ -365,7 +371,7 @@ private fun RouteMap(
         // Texture mode so the map clips to the rounded card and slides with screen transitions.
         MapView(context, MapLibreMapOptions.createFromAttributes(context).textureMode(true)).apply { onCreate(null) }
     }
-    MapLifecycle(mapView)
+    MapLifecycle(mapView, paused)
     if (controller != null) DisposableEffect(mapView) { onDispose { controller.detach() } }
 
     AndroidView(
@@ -502,16 +508,33 @@ private fun GeoPoint.toLatLng() = LatLng(lat, lon)
 private fun GeoPoint.toPoint(): Point = Point.fromLngLat(lon, lat)
 private fun Point.toLatLng() = LatLng(latitude(), longitude())
 
-/** Passes the screen's lifecycle on to the MapView, and tears it down when it leaves the screen. */
+/** Keeps MapView.onResume/onPause paired, whichever of the screen or [MapLifecycle]'s `paused` asks. */
+private class MapResumeState(private val mapView: MapView) {
+    var resumed = false
+        private set
+
+    fun set(resume: Boolean) {
+        if (resume == resumed) return
+        resumed = resume
+        if (resume) mapView.onResume() else mapView.onPause()
+    }
+}
+
+/**
+ * Passes the screen's lifecycle on to the MapView, and tears it down when it leaves the screen.
+ * The map only draws while the screen is resumed and [paused] is false.
+ */
 @Composable
-private fun MapLifecycle(mapView: MapView) {
+private fun MapLifecycle(mapView: MapView, paused: Boolean) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val resumeState = remember(mapView) { MapResumeState(mapView) }
+    val currentPaused by rememberUpdatedState(paused)
     DisposableEffect(lifecycle, mapView) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START -> mapView.onStart()
-                Lifecycle.Event.ON_RESUME -> mapView.onResume()
-                Lifecycle.Event.ON_PAUSE -> mapView.onPause()
+                Lifecycle.Event.ON_RESUME -> resumeState.set(!currentPaused)
+                Lifecycle.Event.ON_PAUSE -> resumeState.set(false)
                 Lifecycle.Event.ON_STOP -> mapView.onStop()
                 else -> Unit
             }
@@ -519,9 +542,11 @@ private fun MapLifecycle(mapView: MapView) {
         lifecycle.addObserver(observer)
         onDispose {
             lifecycle.removeObserver(observer)
-            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) mapView.onPause()
+            resumeState.set(false)
             if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) mapView.onStop()
             mapView.onDestroy()
         }
     }
+    // Pause or resume when [paused] changes while the screen stays resumed.
+    SideEffect { resumeState.set(!paused && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
 }

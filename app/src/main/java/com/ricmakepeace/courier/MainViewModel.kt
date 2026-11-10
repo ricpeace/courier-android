@@ -41,6 +41,10 @@ data class UiState(
     val nextCheckAt: Long = 0,
     /** Debug builds only: made-up deliveries from files/demo.json, shown but never saved or notified. */
     val demoDeliveries: List<Delivery> = emptyList(),
+    /** Parcel reads spent in the last hour (limit [DeliveryRepository.READ_LIMIT]). */
+    val readsUsedThisHour: Int = 0,
+    /** New deliveries still allowed in the last 24 hours. */
+    val addsLeftToday: Int = DeliveryRepository.ADD_LIMIT,
 ) {
     /** What the screens show: any demo deliveries, then Parcel's. Worked out once per state. */
     val visibleDeliveries: List<Delivery> = if (demoDeliveries.isEmpty()) deliveries else demoDeliveries + deliveries
@@ -58,6 +62,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             refreshSettings = repo.refreshSettings,
             notificationSettings = repo.notificationSettings,
             mutedDeliveries = repo.mutedDeliveries,
+            readsUsedThisHour = repo.readsUsedThisHour(),
+            addsLeftToday = repo.addsLeftToday(),
         ),
     )
     val state = _state.asStateFlow()
@@ -81,16 +87,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         syncBackgroundWork()
     }
 
-    val readsUsedThisHour: Int get() = repo.readsUsedThisHour()
-    val addsLeftToday: Int get() = repo.addsLeftToday()
-
     private var refreshJob: Job? = null
     private var refreshGeneration = 0
 
     /** [userInitiated] = pull to refresh: shows the spinner, skips the 5-minute minimum and reports errors. */
     fun refresh(userInitiated: Boolean) {
-        // A delivery may have been muted from a notification while the app was closed.
+        // A delivery may have been muted from a notification while the app was closed,
+        // and old reads and adds drop out of the quota windows as time passes.
         _state.update { it.copy(mutedDeliveries = repo.mutedDeliveries) }
+        syncQuotaState()
         if (!_state.value.hasKey) return
         val running = refreshJob?.takeIf { it.isActive }
         if (running != null && !userInitiated) return
@@ -113,6 +118,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             } finally {
                 // Only the latest request turns the spinner off.
                 if (generation == refreshGeneration) _state.update { it.copy(refreshing = false) }
+                syncQuotaState()
             }
         }
     }
@@ -209,6 +215,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 _messages.send("Couldn't add the delivery. Try again in a moment.")
             } finally {
                 _state.update { it.copy(adding = false) }
+                syncQuotaState()
             }
         }
     }
@@ -231,6 +238,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val demo = DemoDeliveries.load(getApplication())
             if (demo.isNotEmpty()) _state.update { it.copy(demoDeliveries = demo) }
         }
+    }
+
+    /** Copies the repository's quota counters into [state], so Settings and Add redraw when they change. */
+    private fun syncQuotaState() {
+        _state.update { it.copy(readsUsedThisHour = repo.readsUsedThisHour(), addsLeftToday = repo.addsLeftToday()) }
     }
 
     private fun syncBackgroundWork() {
