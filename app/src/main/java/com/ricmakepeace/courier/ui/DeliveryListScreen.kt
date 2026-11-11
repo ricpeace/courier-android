@@ -28,11 +28,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -210,12 +212,15 @@ private fun DaysBadge(d: Delivery) {
 
 @Composable
 private fun ConnectCard(onSettings: () -> Unit) {
+    val uri = LocalUriHandler.current
     Column(Modifier.padding(top = 24.dp)) {
         InsetCard(Modifier.padding(20.dp)) {
             Text("Connect your Parcel account", style = MaterialTheme.typography.titleMedium)
             Text(
                 "This app shows the same deliveries as Parcel on your Mac and iPhone. " +
-                    "It needs your Parcel API key (Premium):\n\n" +
+                    "It needs a Parcel Premium subscription, so if you don't have one yet, " +
+                    "please subscribe in Parcel first. It's what makes Courier possible.\n\n" +
+                    "Then get your Parcel API key:\n\n" +
                     "1. Open web.parcelapp.net and sign in\n" +
                     "2. Click \"API\", then \"Create a Key\"\n" +
                     "3. Copy the key and paste it in Settings",
@@ -225,6 +230,9 @@ private fun ConnectCard(onSettings: () -> Unit) {
             )
             Button(onClick = onSettings, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
                 Text("Add API key")
+            }
+            TextButton(onClick = { uri.openUri(PARCEL_URL) }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                Text("Get Parcel Premium")
             }
         }
     }

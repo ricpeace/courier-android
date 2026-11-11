@@ -36,6 +36,9 @@ import androidx.compose.ui.unit.sp
 import com.ricmakepeace.courier.data.DeliveryStatus
 import com.ricmakepeace.courier.data.icon
 
+/** Parcel's home page, where people can get the app and its Premium subscription Courier needs. */
+internal const val PARCEL_URL = "https://parcelapp.net"
+
 @Composable
 fun StatusIcon(status: DeliveryStatus, size: Dp = 40.dp) {
     Box(

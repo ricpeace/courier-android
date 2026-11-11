@@ -114,7 +114,8 @@ fun SettingsScreen(
             InsetCard(Modifier.padding(16.dp)) {
                 Text(
                     if (hasKey) "Connected. Paste a new key below to replace it."
-                    else "Paste your Parcel API key. Get one at web.parcelapp.net → API → Create a Key.",
+                    else "Courier needs a Parcel Premium subscription. If you have one, get your API key at " +
+                        "web.parcelapp.net → API → Create a Key and paste it here.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -143,13 +144,12 @@ fun SettingsScreen(
                 ) { Text(if (hasKey) "Replace key" else "Save key") }
             }
             Spacer(Modifier.height(16.dp))
-            GroupedItem(index = 0, count = if (hasKey) 2 else 1) {
+            GroupedItem(index = 0, count = 2) {
                 LinkRow("Open web.parcelapp.net") { uri.openUri("https://web.parcelapp.net") }
             }
-            if (hasKey) {
-                GroupedItem(index = 1, count = 2) {
-                    LinkRow("Disconnect", destructive = true, onClick = onSignOut)
-                }
+            GroupedItem(index = 1, count = 2) {
+                if (hasKey) LinkRow("Disconnect", destructive = true, onClick = onSignOut)
+                else LinkRow("Get Parcel Premium") { uri.openUri(PARCEL_URL) }
             }
 
             SectionHeader("Notifications")
