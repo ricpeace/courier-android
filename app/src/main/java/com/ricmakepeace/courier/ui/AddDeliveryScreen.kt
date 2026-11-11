@@ -4,9 +4,7 @@ import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -15,23 +13,29 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -40,8 +44,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -62,6 +66,7 @@ import com.ricmakepeace.courier.data.ExtractedDelivery
 import com.ricmakepeace.courier.data.NewDelivery
 import com.ricmakepeace.courier.data.TrackingMatch
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddDeliveryScreen(
     carriers: List<Carrier>,
@@ -157,17 +162,28 @@ fun AddDeliveryScreen(
 
     Scaffold(
         topBar = {
-            NavBar(
-                title = "Add Delivery",
-                backLabel = "Cancel",
-                onBack = onCancel,
-                actionLabel = "Add",
-                actionEnabled = canSubmit,
-                actionBusy = adding,
-                onAction = ::submit,
+            TopAppBar(
+                title = { Text("Add delivery") },
+                navigationIcon = { CloseButton(onCancel, label = "Cancel") },
+                actions = {
+                    Button(
+                        onClick = ::submit,
+                        enabled = canSubmit,
+                        modifier = Modifier.padding(end = 8.dp),
+                    ) {
+                        if (adding) {
+                            CircularProgressIndicator(
+                                Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        } else {
+                            Text("Add")
+                        }
+                    }
+                },
             )
         },
-        containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
         Column(
             Modifier
@@ -177,8 +193,8 @@ fun AddDeliveryScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(bottom = 32.dp),
         ) {
-            SectionHeader("Package")
-            InsetCard(Modifier.padding(16.dp)) {
+            SectionTitle("Package")
+            TonalCard {
                 OutlinedTextField(
                     value = description,
                     onValueChange = { description = it },
@@ -213,47 +229,32 @@ fun AddDeliveryScreen(
                 )
             }
 
-            SectionHeader("Carrier")
-            GroupedItem(index = 0, count = 1) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable(enabled = carriers.isNotEmpty()) { picking = true }
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            when {
-                                carrier != null -> carrier.name
-                                carriers.isEmpty() && !carriersLoaded -> "Loading carriers…"
-                                carriers.isEmpty() -> "Couldn't load carriers"
-                                else -> "Choose carrier"
-                            },
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = if (carrier != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        if (detected) {
-                            val others = guesses.drop(1).joinToString(", ") { it.name }
-                            Text(
-                                if (others.isEmpty()) "Detected from the tracking number"
-                                else "Detected from the tracking number · could also be $others",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                    if (carriers.isEmpty() && carriersLoaded) {
-                        TextButton(onClick = onRetryCarriers) { Text("Retry") }
-                    } else {
-                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.outline)
-                    }
-                }
+            SectionTitle("Carrier")
+            GroupCard(index = 0, count = 1, onClick = { picking = true }, enabled = carriers.isNotEmpty()) {
+                val others = guesses.drop(1).joinToString(", ") { it.name }
+                ListRow(
+                    headline = when {
+                        carrier != null -> carrier.name
+                        carriers.isEmpty() && !carriersLoaded -> "Loading carriers…"
+                        carriers.isEmpty() -> "Couldn't load carriers"
+                        else -> "Choose carrier"
+                    },
+                    headlineColor = if (carrier != null) Color.Unspecified else MaterialTheme.colorScheme.onSurfaceVariant,
+                    supporting = when {
+                        !detected -> null
+                        others.isEmpty() -> "Detected from the tracking number"
+                        else -> "Detected from the tracking number · could also be $others"
+                    },
+                    leading = { Icon(Icons.Rounded.LocalShipping, null) },
+                    trailing = if (carriers.isEmpty() && carriersLoaded) {
+                        { TextButton(onClick = onRetryCarriers) { Text("Retry") } }
+                    } else null,
+                )
             }
 
             if (carrier != null && (carrier.showsPostcode || carrier.showsEmail)) {
-                SectionHeader("Needed by ${carrier.name}")
-                InsetCard(Modifier.padding(16.dp)) {
+                SectionTitle("Needed by ${carrier.name}")
+                TonalCard {
                     if (carrier.showsPostcode) {
                         OutlinedTextField(
                             value = postcode,
@@ -277,22 +278,14 @@ fun AddDeliveryScreen(
                 }
             }
 
-            SectionHeader("Options")
-            GroupedItem(index = 0, count = 1) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Confirm on my Apple devices", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            "Parcel sends a notification to your iPhone/Mac once it's added",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(checked = confirmOnOtherDevices, onCheckedChange = { confirmOnOtherDevices = it })
-                }
+            SectionTitle("Options")
+            GroupCard(index = 0, count = 1) {
+                SwitchListRow(
+                    headline = "Confirm on my Apple devices",
+                    supporting = "Parcel sends a notification to your iPhone/Mac once it's added",
+                    checked = confirmOnOtherDevices,
+                    onCheckedChange = { confirmOnOtherDevices = it },
+                )
             }
             SectionFooter(
                 if (addsLeft > 0) "$addsLeft of ${DeliveryRepository.ADD_LIMIT} additions left today (Parcel's limit)."
@@ -312,6 +305,7 @@ fun AddDeliveryScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CarrierPicker(
     carriers: List<Carrier>,
@@ -342,30 +336,44 @@ private fun CarrierPicker(
             }
         }
         Scaffold(
-            topBar = { NavBar(title = "Carrier", backLabel = "Cancel", onBack = onDismiss) },
-            containerColor = MaterialTheme.colorScheme.background,
+            topBar = {
+                TopAppBar(
+                    title = { Text("Choose carrier") },
+                    navigationIcon = { CloseButton(onDismiss, label = "Cancel") },
+                )
+            },
         ) { padding ->
-            Column(Modifier.fillMaxSize().padding(padding).imePadding()) {
-                OutlinedTextField(
+            Column(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()).imePadding()) {
+                // Styled as a Material search bar: pill-shaped, tonal, no underline.
+                TextField(
                     value = query,
                     onValueChange = { query = it },
                     placeholder = { Text("Search ${carriers.size} carriers") },
                     leadingIcon = { Icon(Icons.Rounded.Search, null) },
                     singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = CircleShape,
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
+                    ),
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 )
                 val showSuggested = query.isBlank() && suggested.isNotEmpty()
-                LazyColumn(Modifier.fillMaxSize()) {
+                LazyColumn(
+                    Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = padding.calculateBottomPadding() + 16.dp),
+                ) {
                     if (showSuggested) {
-                        item(key = "h-suggested") { SectionHeader("Suggested for this number") }
+                        item(key = "h-suggested") { SectionTitle("Suggested for this number") }
                         itemsIndexed(suggested, key = { _, c -> "s-" + c.code }) { i, c ->
-                            GroupedItem(index = i, count = suggested.size) { CarrierRow(c, c.code == selected) { onPick(c) } }
+                            CarrierRow(c, c.code == selected, i, suggested.size) { onPick(c) }
                         }
-                        item(key = "h-all") { SectionHeader("All carriers") }
+                        item(key = "h-all") { SectionTitle("All carriers") }
                     }
                     itemsIndexed(filtered, key = { _, c -> c.code }) { i, c ->
-                        GroupedItem(index = i, count = filtered.size) { CarrierRow(c, c.code == selected) { onPick(c) } }
+                        CarrierRow(c, c.code == selected, i, filtered.size) { onPick(c) }
                     }
                 }
             }
@@ -374,13 +382,14 @@ private fun CarrierPicker(
 }
 
 @Composable
-private fun CarrierRow(carrier: Carrier, selected: Boolean, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(carrier.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-        if (selected) Icon(Icons.Rounded.Check, "Selected", tint = MaterialTheme.colorScheme.primary)
+private fun CarrierRow(carrier: Carrier, selected: Boolean, index: Int, count: Int, onClick: () -> Unit) {
+    GroupCard(index = index, count = count, onClick = onClick) {
+        ListRow(
+            headline = carrier.name,
+            trailing = if (selected) {
+                { Icon(Icons.Rounded.Check, "Selected", tint = MaterialTheme.colorScheme.primary) }
+            } else null,
+        )
     }
 }
 
