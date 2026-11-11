@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -246,9 +247,9 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier) {
 
 /** Large corners at the ends of a group, small ones where its items meet (Material 3 Expressive lists). */
 @Composable
-fun groupShape(index: Int, count: Int): Shape {
+fun groupShape(index: Int, count: Int, joined: Boolean = false): Shape {
     val outer = MaterialTheme.shapes.large.topStart
-    val inner = MaterialTheme.shapes.extraSmall.topStart
+    val inner = if (joined) CornerSize(0.dp) else MaterialTheme.shapes.extraSmall.topStart
     return RoundedCornerShape(
         topStart = if (index == 0) outer else inner,
         topEnd = if (index == 0) outer else inner,
@@ -259,7 +260,8 @@ fun groupShape(index: Int, count: Int): Shape {
 
 /**
  * One item of a group of tonal cards: each item its own surface, 2 dp apart, with the group's
- * outer corners rounded. Clickable items get a ripple clipped to their shape.
+ * outer corners rounded. Clickable items get a ripple clipped to their shape. [joined] items
+ * touch, so the group reads as one card (e.g. a timeline whose line runs through every item).
  */
 @Composable
 fun GroupCard(
@@ -268,13 +270,14 @@ fun GroupCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     enabled: Boolean = true,
+    joined: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    val shape = groupShape(index, count)
+    val shape = groupShape(index, count, joined)
     val color = MaterialTheme.colorScheme.surfaceContainer
     val outer = modifier
         .padding(horizontal = 16.dp)
-        .padding(bottom = if (index < count - 1) 2.dp else 0.dp)
+        .padding(bottom = if (index < count - 1 && !joined) 2.dp else 0.dp)
         .fillMaxWidth()
     if (onClick != null) {
         Surface(onClick = onClick, enabled = enabled, shape = shape, color = color, modifier = outer, content = content)

@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -25,28 +24,28 @@ import androidx.compose.material.icons.rounded.ZoomOutMap
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SmallFloatingActionButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
@@ -158,7 +157,7 @@ fun DeliveryMapCard(delivery: Delivery, stops: List<RouteStop>) {
     val accent = delivery.status.color
 
     Box(Modifier.padding(top = 16.dp)) {
-        GroupedItem(index = 0, count = 1) {
+        GroupCard(index = 0, count = 1) {
             Box(Modifier.fillMaxWidth().height(200.dp)) {
                 // Paused under the full-screen map, so only one map renders at a time.
                 RouteMap(stops, accent, paused = fullScreen, modifier = Modifier.fillMaxSize())
@@ -168,19 +167,16 @@ fun DeliveryMapCard(delivery: Delivery, stops: List<RouteStop>) {
                         .fillMaxSize()
                         .clickable(onClickLabel = "Open map full screen") { fullScreen = true },
                 )
-                Box(
-                    Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(8.dp)
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.9f)),
-                    contentAlignment = Alignment.Center,
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    shadowElevation = 1.dp,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).size(32.dp),
                 ) {
-                    Icon(
-                        Icons.Rounded.OpenInFull, contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp),
-                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.OpenInFull, contentDescription = null, modifier = Modifier.size(16.dp))
+                    }
                 }
             }
         }
@@ -231,12 +227,14 @@ private fun StopCard(
     val selected = controller.selected
     val stop = stops[selected]
     val multiStop = stops.size > 1
+    Surface(
+        shape = MaterialTheme.shapes.extraLarge,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shadowElevation = 3.dp,
+        modifier = modifier.fillMaxWidth(),
+    ) {
     Row(
-        modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .padding(horizontal = 4.dp, vertical = 8.dp),
+        Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (multiStop) StepButton(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Previous stop", selected > 0) {
@@ -245,8 +243,7 @@ private fun StopCard(
         Column(Modifier.weight(1f).padding(horizontal = if (multiStop) 4.dp else 12.dp, vertical = 4.dp)) {
             Text(
                 stop.location,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.titleMedium,
                 color = if (selected == stops.lastIndex) accent else MaterialTheme.colorScheme.onSurface,
             )
             Text(
@@ -271,6 +268,7 @@ private fun StopCard(
             controller.select(selected + 1, move = true)
         }
     }
+    }
 }
 
 @Composable
@@ -280,14 +278,13 @@ private fun StepButton(icon: ImageVector, label: String, enabled: Boolean, onCli
 
 @Composable
 private fun MapButton(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    IconButton(
+    SmallFloatingActionButton(
         onClick = onClick,
-        modifier = modifier
-            .size(40.dp)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.95f)),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        modifier = modifier,
     ) {
-        Icon(icon, contentDescription = label, tint = MaterialTheme.colorScheme.primary)
+        Icon(icon, contentDescription = label)
     }
 }
 
@@ -351,13 +348,14 @@ private fun RouteMap(
     val context = LocalContext.current
     val dark = isSystemInDarkTheme()
     val density = LocalDensity.current
-    val colors = MaterialTheme.colorScheme
+    // Fixed, not from the theme: the pins, labels and selection ring look the same whatever the
+    // wallpaper colours are (the values the map has always used).
     val palette = RoutePalette(
         accent = accent.toArgb(),
-        stopFill = colors.surface.toArgb(),
-        stopStroke = colors.onSurfaceVariant.toArgb(),
-        text = colors.onSurface.toArgb(),
-        selected = colors.primary.toArgb(),
+        stopFill = if (dark) 0xFF1C1C1E.toInt() else 0xFFFFFFFF.toInt(),
+        stopStroke = if (dark) 0xFF8E8E93.toInt() else 0xFF8A8A8E.toInt(),
+        text = if (dark) 0xFFFFFFFF.toInt() else 0xFF000000.toInt(),
+        selected = if (dark) 0xFF5B8CFF.toInt() else 0xFF2F6BFF.toInt(),
     )
     val fitPadding = with(density) {
         val side = (if (interactive) 72.dp else 36.dp).roundToPx()

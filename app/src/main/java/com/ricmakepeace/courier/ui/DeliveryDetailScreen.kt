@@ -27,16 +27,18 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,13 +47,16 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ricmakepeace.courier.data.Dates
 import com.ricmakepeace.courier.data.Delivery
 import com.ricmakepeace.courier.data.DeliveryEvent
 import com.ricmakepeace.courier.data.DeliveryStatus
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DeliveryDetailScreen(
     delivery: Delivery?,
@@ -73,9 +78,17 @@ fun DeliveryDetailScreen(
     var explaining by remember(delivery?.id, delivery?.latestEvent) { mutableStateOf(false) }
     var explainFailed by remember(delivery?.id) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    // Pinned, not collapsing: the header card below already shows the full description in large type.
+    val scroll = TopAppBarDefaults.pinnedScrollBehavior()
     Scaffold(
-        topBar = { NavBar(title = delivery?.description ?: "", backLabel = "Deliveries", onBack = onBack) },
-        containerColor = MaterialTheme.colorScheme.background,
+        modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
+        topBar = {
+            TopAppBar(
+                title = { Text(delivery?.description ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                navigationIcon = { BackButton(onBack) },
+                scrollBehavior = scroll,
+            )
+        },
     ) { padding ->
         if (delivery == null) {
             Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
@@ -86,7 +99,7 @@ fun DeliveryDetailScreen(
         val context = LocalContext.current
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = padding.calculateTopPadding() + 8.dp, bottom = 48.dp),
+            contentPadding = PaddingValues(top = padding.calculateTopPadding() + 8.dp, bottom = padding.calculateBottomPadding() + 32.dp),
         ) {
             item { Header(delivery) }
             if (aiAvailable && delivery.events.isNotEmpty() && !explainFailed) {
@@ -126,63 +139,52 @@ fun DeliveryDetailScreen(
             }
             if (stops.isNotEmpty()) item(key = "map") { DeliveryMapCard(delivery, stops) }
 
-            item { SectionHeader("Details") }
+            item { SectionTitle("Details") }
             val rows = buildList<Pair<String, String>> {
                 add("Carrier" to (carrierName ?: delivery.carrierCode))
                 add("Tracking number" to delivery.trackingNumber)
                 delivery.extraInformation?.let { add("Extra info" to it) }
             }
             itemsIndexed(rows) { i, (label, value) ->
-                GroupedItem(index = i, count = rows.size) {
-                    if (label == "Tracking number") {
-                        KeyValueRow(label, value) {
-                            IconButton(
-                                onClick = {
+                GroupCard(index = i, count = rows.size) {
+                    // Value first, label under it, as in Contacts.
+                    ListRow(
+                        headline = value,
+                        supporting = label,
+                        trailing = if (label == "Tracking number") {
+                            {
+                                IconButton(onClick = {
                                     context.getSystemService(ClipboardManager::class.java)
                                         .setPrimaryClip(ClipData.newPlainText("Tracking number", value))
                                     // Android 13+ shows its own "copied" confirmation.
                                     if (Build.VERSION.SDK_INT < 33) onMessage("Tracking number copied")
-                                },
-                                modifier = Modifier.size(32.dp),
-                            ) {
-                                Icon(
-                                    Icons.Rounded.ContentCopy, "Copy tracking number",
-                                    tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp),
-                                )
+                                }) {
+                                    Icon(Icons.Rounded.ContentCopy, "Copy tracking number")
+                                }
                             }
-                        }
-                    } else {
-                        KeyValueRow(label, value)
-                    }
+                        } else null,
+                    )
                 }
             }
 
             if (notificationsOn != null) {
                 item {
                     Spacer(Modifier.height(16.dp))
-                    GroupedItem(index = 0, count = 1) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text("Notifications", style = MaterialTheme.typography.bodyLarge)
-                                Text(
-                                    if (notificationsOn) "Updates about this delivery" else "Muted for this delivery",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            Switch(checked = notificationsOn, onCheckedChange = onNotificationsChange)
-                        }
+                    GroupCard(index = 0, count = 1) {
+                        SwitchListRow(
+                            headline = "Notifications",
+                            supporting = if (notificationsOn) "Updates about this delivery" else "Muted for this delivery",
+                            checked = notificationsOn,
+                            onCheckedChange = onNotificationsChange,
+                        )
                     }
                 }
             }
 
-            item { SectionHeader("Tracking history") }
+            item { SectionTitle("Tracking history") }
             if (delivery.events.isEmpty()) {
                 item {
-                    InsetCard(Modifier.padding(16.dp)) {
+                    TonalCard {
                         Text(
                             "No tracking information yet. Parcel will fill this in once the carrier has details.",
                             style = MaterialTheme.typography.bodyMedium,
@@ -193,7 +195,8 @@ fun DeliveryDetailScreen(
             } else {
                 val events = delivery.events
                 itemsIndexed(events) { i, event ->
-                    GroupedItem(index = i, count = events.size, showDivider = false) {
+                    // One card for the whole history, so the line runs unbroken from stop to stop.
+                    GroupCard(index = i, count = events.size, joined = true) {
                         TimelineRow(event, isFirst = i == 0, isLast = i == events.lastIndex, accent = delivery.status.color)
                     }
                 }
@@ -204,30 +207,31 @@ fun DeliveryDetailScreen(
 
 @Composable
 private fun ExplanationCard(text: String) {
-    Box(Modifier.padding(top = 12.dp)) {
-        InsetCard(Modifier.fillMaxWidth().padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
-                Text(
-                    "Summary · on-device AI, may be wrong",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 6.dp),
-                )
-            }
-            Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
+    TonalCard(Modifier.padding(top = 12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+            Text(
+                "Summary · on-device AI, may be wrong",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 6.dp),
+            )
         }
+        Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
     }
 }
 
 @Composable
 private fun Header(d: Delivery) {
-    InsetCard(Modifier.fillMaxWidth().padding(vertical = 24.dp, horizontal = 20.dp)) {
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+    TonalCard {
+        Column(
+            Modifier.fillMaxWidth().padding(vertical = 8.dp, horizontal = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
             StatusIcon(d.status, size = 64.dp)
             Text(
                 d.description,
-                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.headlineSmall,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = 12.dp),
             )
@@ -259,7 +263,12 @@ private fun Header(d: Delivery) {
 private fun TimelineRow(event: DeliveryEvent, isFirst: Boolean, isLast: Boolean, accent: Color) {
     val line = MaterialTheme.colorScheme.outlineVariant
     val dot = MaterialTheme.colorScheme.outline
-    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(start = 16.dp, end = 16.dp)) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min)
+            .padding(start = 16.dp, end = 16.dp, top = if (isFirst) 8.dp else 0.dp, bottom = if (isLast) 8.dp else 0.dp),
+    ) {
         Box(
             Modifier
                 .width(20.dp)
@@ -300,7 +309,7 @@ private fun TimelineRow(event: DeliveryEvent, isFirst: Boolean, isLast: Boolean,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
                         .padding(top = 6.dp)
-                        .background(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.shapes.small)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.shapes.small)
                         .padding(horizontal = 8.dp, vertical = 4.dp),
                 )
             }
