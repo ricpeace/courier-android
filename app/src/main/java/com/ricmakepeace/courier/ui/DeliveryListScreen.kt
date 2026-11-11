@@ -1,5 +1,6 @@
 package com.ricmakepeace.courier.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -60,23 +61,9 @@ fun DeliveryListScreen(
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     Scaffold(
-        modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
         topBar = {
             LargeTopAppBar(
-                title = {
-                    Column {
-                        Text("Deliveries", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (state.hasKey) {
-                            Text(
-                                Dates.updatedAgo(state.lastUpdated),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                },
+                title = { Text("Deliveries", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 actions = {
                     IconButton(onClick = onSettings) { Icon(Icons.Rounded.Settings, "Settings") }
                 },
@@ -95,10 +82,23 @@ fun DeliveryListScreen(
             modifier = Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()),
         ) {
             LazyColumn(
-                modifier = Modifier.fillMaxSize(),
+                // The bar's scroll connection goes here, inside the pull-to-refresh box, so dragging
+                // down re-expands a collapsed title before it can start a refresh.
+                modifier = Modifier.fillMaxSize().nestedScroll(scroll.nestedScrollConnection),
                 // Room at the end so the FAB never covers the last delivery.
                 contentPadding = PaddingValues(bottom = padding.calculateBottomPadding() + 88.dp),
             ) {
+                if (state.hasKey) {
+                    // In the list, not the bar: the bar's heights are fixed and would clip a second line at large text sizes.
+                    item(key = "updated") {
+                        Text(
+                            Dates.updatedAgo(state.lastUpdated),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        )
+                    }
+                }
                 when {
                     !state.hasKey -> item(key = "connect") { ConnectCard(onSettings) }
                     !state.cacheLoaded -> Unit
@@ -130,14 +130,14 @@ private fun LazyListScope.deliverySection(
         if (n == 1) "$title-${d.id}" else "$title-${d.id}#$n"
     }
     itemsIndexed(items, key = { i, _ -> keys[i] }) { i, d ->
-        GroupCard(index = i, count = items.size, onClick = { onOpen(d) }) {
-            DeliveryRow(d, carrierNames[d.carrierCode])
+        GroupCard(index = i, count = items.size) {
+            DeliveryRow(d, carrierNames[d.carrierCode], onClick = { onOpen(d) })
         }
     }
 }
 
 @Composable
-private fun DeliveryRow(d: Delivery, carrierName: String?) {
+private fun DeliveryRow(d: Delivery, carrierName: String?, onClick: () -> Unit) {
     val days = Dates.daysUntil(d)?.takeIf { it >= 0 }
     ListItem(
         headlineContent = { Text(d.description, maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -163,6 +163,8 @@ private fun DeliveryRow(d: Delivery, carrierName: String?) {
         leadingContent = { StatusIcon(d.status) },
         trailingContent = days?.let { { DaysBadge(it, d.status) } },
         colors = cardListItemColors(),
+        // On the list item itself, so its text and the click are a single accessibility node.
+        modifier = Modifier.clickable(onClick = onClick),
     )
 }
 

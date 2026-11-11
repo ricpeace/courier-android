@@ -1,6 +1,7 @@
 package com.ricmakepeace.courier.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -98,30 +99,29 @@ fun groupShape(index: Int, count: Int, joined: Boolean = false): Shape {
 
 /**
  * One item of a group of tonal cards: each item its own surface, 2 dp apart, with the group's
- * outer corners rounded. Clickable items get a ripple clipped to their shape. [joined] items
- * touch, so the group reads as one card (e.g. a timeline whose line runs through every item).
+ * outer corners rounded. [joined] items touch, so the group reads as one card (e.g. a timeline
+ * whose line runs through every item).
+ *
+ * The card itself is never clickable: a tappable row passes `onClick` to the [ListRow] inside, so
+ * the label and the action are one node for TalkBack. The card clips the ripple to its shape.
  */
 @Composable
 fun GroupCard(
     index: Int,
     count: Int,
     modifier: Modifier = Modifier,
-    onClick: (() -> Unit)? = null,
-    enabled: Boolean = true,
     joined: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    val shape = groupShape(index, count, joined)
-    val color = MaterialTheme.colorScheme.surfaceContainer
-    val outer = modifier
-        .padding(horizontal = 16.dp)
-        .padding(bottom = if (index < count - 1 && !joined) 2.dp else 0.dp)
-        .fillMaxWidth()
-    if (onClick != null) {
-        Surface(onClick = onClick, enabled = enabled, shape = shape, color = color, modifier = outer, content = content)
-    } else {
-        Surface(shape = shape, color = color, modifier = outer, content = content)
-    }
+    Surface(
+        shape = groupShape(index, count, joined),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = modifier
+            .padding(horizontal = 16.dp)
+            .padding(bottom = if (index < count - 1 && !joined) 2.dp else 0.dp)
+            .fillMaxWidth(),
+        content = content,
+    )
 }
 
 /** A single tonal card holding free-form content, padded like the list items around it. */
@@ -136,7 +136,10 @@ fun TonalCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.()
 @Composable
 internal fun cardListItemColors() = ListItemDefaults.colors(containerColor = Color.Transparent)
 
-/** A Material list item on a tonal card: headline, optional supporting text, leading and trailing slots. */
+/**
+ * A Material list item on a tonal card: headline, optional supporting text, leading and trailing
+ * slots. [onClick] makes the whole row tappable.
+ */
 @Composable
 fun ListRow(
     headline: String,
@@ -145,6 +148,8 @@ fun ListRow(
     headlineColor: Color = Color.Unspecified,
     leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
+    onClick: (() -> Unit)? = null,
+    enabled: Boolean = true,
 ) {
     ListItem(
         headlineContent = { Text(headline, color = headlineColor) },
@@ -152,7 +157,8 @@ fun ListRow(
         leadingContent = leading,
         trailingContent = trailing,
         colors = cardListItemColors(),
-        modifier = modifier,
+        // On the list item itself, so its text and the click are a single accessibility node.
+        modifier = if (onClick != null) modifier.clickable(enabled = enabled, onClick = onClick) else modifier,
     )
 }
 
@@ -165,23 +171,26 @@ fun SwitchListRow(
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    onClick: (() -> Unit)? = null,
 ) {
     ListRow(
         headline = headline,
         supporting = supporting,
         trailing = { Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled) },
+        onClick = onClick,
         modifier = modifier,
     )
 }
 
 /** A label with its value at the end, e.g. "Refreshes this hour   3 of 20". */
 @Composable
-fun ValueListRow(label: String, value: String, modifier: Modifier = Modifier) {
+fun ValueListRow(label: String, value: String, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
     ListRow(
         headline = label,
         trailing = {
             Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         },
+        onClick = onClick,
         modifier = modifier,
     )
 }

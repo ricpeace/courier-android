@@ -53,6 +53,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.window.Dialog
@@ -230,9 +233,11 @@ fun AddDeliveryScreen(
             }
 
             SectionTitle("Carrier")
-            GroupCard(index = 0, count = 1, onClick = { picking = true }, enabled = carriers.isNotEmpty()) {
+            GroupCard(index = 0, count = 1) {
                 val others = guesses.drop(1).joinToString(", ") { it.name }
                 ListRow(
+                    onClick = { picking = true },
+                    enabled = carriers.isNotEmpty(),
                     headline = when {
                         carrier != null -> carrier.name
                         carriers.isEmpty() && !carriersLoaded -> "Loading carriers…"
@@ -343,7 +348,18 @@ private fun CarrierPicker(
                 )
             },
         ) { padding ->
-            Column(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()).imePadding()) {
+            val direction = LocalLayoutDirection.current
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    // Top and sides from the system bars; the list pads its own end so it scrolls under the nav bar.
+                    .padding(
+                        top = padding.calculateTopPadding(),
+                        start = padding.calculateStartPadding(direction),
+                        end = padding.calculateEndPadding(direction),
+                    )
+                    .imePadding(),
+            ) {
                 // Styled as a Material search bar: pill-shaped, tonal, no underline.
                 TextField(
                     value = query,
@@ -383,9 +399,10 @@ private fun CarrierPicker(
 
 @Composable
 private fun CarrierRow(carrier: Carrier, selected: Boolean, index: Int, count: Int, onClick: () -> Unit) {
-    GroupCard(index = index, count = count, onClick = onClick) {
+    GroupCard(index = index, count = count) {
         ListRow(
             headline = carrier.name,
+            onClick = onClick,
             trailing = if (selected) {
                 { Icon(Icons.Rounded.Check, "Selected", tint = MaterialTheme.colorScheme.primary) }
             } else null,

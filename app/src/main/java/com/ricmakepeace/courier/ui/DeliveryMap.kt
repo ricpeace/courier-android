@@ -167,16 +167,20 @@ fun DeliveryMapCard(delivery: Delivery, stops: List<RouteStop>) {
                         .fillMaxSize()
                         .clickable(onClickLabel = "Open map full screen") { fullScreen = true },
                 )
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    shadowElevation = 1.dp,
-                    modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).size(32.dp),
+                // A plain Box, not a Surface: a Surface swallows taps, and a tap on this badge
+                // must fall through to the overlay above and open the full-screen map.
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                        .size(32.dp)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.OpenInFull, contentDescription = null, modifier = Modifier.size(16.dp))
-                    }
+                    Icon(
+                        Icons.Rounded.OpenInFull, contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp),
+                    )
                 }
             }
         }

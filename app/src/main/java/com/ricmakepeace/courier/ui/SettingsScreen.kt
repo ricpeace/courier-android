@@ -1,6 +1,7 @@
 package com.ricmakepeace.courier.ui
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,15 +24,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -49,7 +46,6 @@ import android.text.format.DateFormat
 import android.text.format.Formatter
 import androidx.compose.material3.LinearProgressIndicator
 import com.ricmakepeace.courier.AiDownloadProgress
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.TextButton
@@ -269,9 +265,10 @@ private fun LinkRow(
     icon: ImageVector? = null,
     onClick: () -> Unit,
 ) {
-    GroupCard(index = index, count = count, onClick = onClick) {
+    GroupCard(index = index, count = count) {
         ListRow(
             headline = text,
+            onClick = onClick,
             headlineColor = if (destructive) MaterialTheme.colorScheme.error else Color.Unspecified,
             leading = icon?.let { { Icon(it, null) } },
             trailing = if (external) {
@@ -284,19 +281,12 @@ private fun LinkRow(
 /** One option of a single-choice list, with a radio button. */
 @Composable
 private fun ChoiceRow(label: String, detail: String?, selected: Boolean, index: Int, count: Int, onClick: () -> Unit) {
-    GroupCard(
-        index = index,
-        count = count,
-        onClick = onClick,
-        modifier = Modifier.semantics {
-            this.selected = selected
-            role = Role.RadioButton
-        },
-    ) {
+    GroupCard(index = index, count = count) {
         ListRow(
             headline = label,
             supporting = detail,
             leading = { RadioButton(selected = selected, onClick = null) },
+            modifier = Modifier.selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
         )
     }
 }
@@ -326,8 +316,8 @@ private fun CheckFrequency(
         Spacer(Modifier.height(16.dp))
         var row = 0
         if (daily) {
-            GroupCard(index = row++, count = extraRows, onClick = { pickingTime = true }) {
-                ValueListRow("Time", settings.dailyTime.format(timeFormat))
+            GroupCard(index = row++, count = extraRows) {
+                ValueListRow("Time", settings.dailyTime.format(timeFormat), onClick = { pickingTime = true })
             }
         }
         if (smartAllowed) {
@@ -427,28 +417,25 @@ private fun NotificationOptions(s: NotificationSettings, onChange: (Notification
                 val allowed = Notifier.canShowLiveUpdates(context)
                 val fix = s.liveUpdates && !allowed
                 // When Android has blocked it, the whole row opens the setting that allows it.
-                GroupCard(
-                    index = i,
-                    count = rows.size,
-                    onClick = if (fix) {
-                        {
-                            // Only reachable on API 36+: the "live" row is added when liveSupported.
-                            @SuppressLint("InlinedApi")
-                            val promotion = Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS)
-                                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                            val general = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                            runCatching { context.startActivity(promotion) }
-                                .onFailure { context.startActivity(general) }
-                        }
-                    } else null,
-                ) {
+                GroupCard(index = i, count = rows.size) {
                     SwitchListRow(
                         headline = "Live card on delivery day",
                         supporting = if (fix) "Turned off in Android settings. Tap to allow."
                         else "Status bar and lock screen while it's out for delivery",
                         checked = s.liveUpdates,
                         onCheckedChange = { onChange(s.copy(liveUpdates = it)) },
+                        onClick = if (fix) {
+                            {
+                                // Only reachable on API 36+: the "live" row is added when liveSupported.
+                                @SuppressLint("InlinedApi")
+                                val promotion = Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS)
+                                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                val general = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                runCatching { context.startActivity(promotion) }
+                                    .onFailure { context.startActivity(general) }
+                            }
+                        } else null,
                     )
                 }
             }
@@ -462,8 +449,11 @@ private fun NotificationOptions(s: NotificationSettings, onChange: (Notification
             }
             else -> {
                 val minutes = if (row == "start") s.quietStart else s.quietEnd
-                GroupCard(index = i, count = rows.size, onClick = { pickingQuiet = row }) {
-                    ValueListRow(if (row == "start") "From" else "Until", timeOf(minutes).format(timeFormat))
+                GroupCard(index = i, count = rows.size) {
+                    ValueListRow(
+                        if (row == "start") "From" else "Until", timeOf(minutes).format(timeFormat),
+                        onClick = { pickingQuiet = row },
+                    )
                 }
             }
         }
