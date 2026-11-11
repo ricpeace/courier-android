@@ -23,6 +23,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.layout.height
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -30,6 +34,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.ricmakepeace.courier.data.Dates
+import com.ricmakepeace.courier.data.Delivery
 import com.ricmakepeace.courier.data.DeliveryStatus
 import com.ricmakepeace.courier.data.icon
 
@@ -44,6 +50,31 @@ fun StatusIcon(status: DeliveryStatus, size: Dp = 40.dp) {
     ) {
         Icon(status.icon, contentDescription = status.label, tint = Color.White, modifier = Modifier.size(size * 0.55f))
     }
+}
+
+/** When it's due ("Expected tomorrow") or, once delivered, when it arrived. Null when Parcel doesn't know. */
+internal fun deliveryWhen(d: Delivery): String? =
+    if (d.status == DeliveryStatus.DELIVERED) {
+        d.latestEvent?.date?.takeIf { it.isNotBlank() }?.let { "Delivered ${Dates.eventDate(it)}" }
+    } else {
+        Dates.expectedText(d)
+    }
+
+/**
+ * Space between sections that is also a heading for TalkBack only: the sections are obvious by
+ * sight, but screen-reader users can still jump between them.
+ */
+@Composable
+fun HiddenHeading(text: String, height: Dp = 24.dp) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(height)
+            .semantics {
+                heading()
+                contentDescription = text
+            },
+    )
 }
 
 /** Supporting text under a group, e.g. what a setting does. */

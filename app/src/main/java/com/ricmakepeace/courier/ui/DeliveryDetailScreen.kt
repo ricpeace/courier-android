@@ -55,9 +55,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,7 +62,6 @@ import androidx.compose.ui.unit.dp
 import com.ricmakepeace.courier.data.Dates
 import com.ricmakepeace.courier.data.Delivery
 import com.ricmakepeace.courier.data.DeliveryEvent
-import com.ricmakepeace.courier.data.DeliveryStatus
 import kotlinx.coroutines.launch
 
 /** Longer histories show this many updates, newest first, until "Show all" is tapped. */
@@ -230,23 +226,6 @@ fun DeliveryDetailScreen(
     }
 }
 
-/**
- * Space between sections that is also a heading for TalkBack only: the sections are obvious by
- * sight, but screen-reader users can still jump between them.
- */
-@Composable
-private fun HiddenHeading(text: String) {
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .height(24.dp)
-            .semantics {
-                heading()
-                contentDescription = text
-            },
-    )
-}
-
 @Composable
 private fun ExplanationCard(text: String) {
     TonalCard(Modifier.padding(top = 12.dp)) {
@@ -277,11 +256,7 @@ private fun Header(d: Delivery, carrier: String, onCopy: () -> Unit) {
                 modifier = Modifier.padding(start = 8.dp),
             )
         }
-        val sub = if (d.status == DeliveryStatus.DELIVERED) {
-            d.latestEvent?.date?.takeIf { it.isNotBlank() }?.let { "Delivered ${Dates.eventDate(it)}" }
-        } else {
-            Dates.expectedText(d)
-        }
+        val sub = deliveryWhen(d)
         if (sub != null) {
             Text(
                 sub,

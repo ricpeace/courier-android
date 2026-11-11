@@ -171,7 +171,6 @@ fun CourierApp(vm: MainViewModel) {
                 }
                 else -> DeliveryListScreen(
                     state = state,
-                    carrierNames = carrierNames,
                     onOpen = { route = DETAIL + it.id },
                     onAdd = { route = ADD },
                     onSettings = { route = SETTINGS },

@@ -47,7 +47,6 @@ import com.ricmakepeace.courier.data.DeliveryStatus
 @Composable
 fun DeliveryListScreen(
     state: UiState,
-    carrierNames: Map<String, String>,
     onOpen: (Delivery) -> Unit,
     onAdd: () -> Unit,
     onSettings: () -> Unit,
@@ -104,8 +103,8 @@ fun DeliveryListScreen(
                     !state.cacheLoaded -> Unit
                     state.visibleDeliveries.isEmpty() -> item(key = "empty") { EmptyState(state.lastUpdated == 0L) }
                     else -> {
-                        deliverySection("Active", active, carrierNames, onOpen)
-                        deliverySection("Delivered", delivered, carrierNames, onOpen)
+                        deliverySection("Active", active, onOpen)
+                        deliverySection("Delivered", delivered, onOpen)
                     }
                 }
             }
@@ -116,11 +115,12 @@ fun DeliveryListScreen(
 private fun LazyListScope.deliverySection(
     title: String,
     items: List<Delivery>,
-    carrierNames: Map<String, String>,
     onOpen: (Delivery) -> Unit,
 ) {
     if (items.isEmpty()) return
-    item(key = "section-$title") { SectionTitle(title) }
+    // No visible heading: the status icons already tell active and delivered apart. The gap is a
+    // heading for TalkBack only, a little smaller under the "Updated" line.
+    item(key = "section-$title") { HiddenHeading(title, height = if (title == "Active") 12.dp else 24.dp) }
     // Keyed by delivery, not position, so rows keep their identity when the order changes.
     // A repeated id (not expected from Parcel) gets a suffix instead of crashing the list.
     val seen = HashMap<String, Int>()
@@ -131,13 +131,14 @@ private fun LazyListScope.deliverySection(
     }
     itemsIndexed(items, key = { i, _ -> keys[i] }) { i, d ->
         GroupCard(index = i, count = items.size) {
-            DeliveryRow(d, carrierNames[d.carrierCode], onClick = { onOpen(d) })
+            DeliveryRow(d, onClick = { onOpen(d) })
         }
     }
 }
 
+/** As in Parcel: name, then the latest update, then when it's due (or arrived), if known. */
 @Composable
-private fun DeliveryRow(d: Delivery, carrierName: String?, onClick: () -> Unit) {
+private fun DeliveryRow(d: Delivery, onClick: () -> Unit) {
     val days = Dates.daysUntil(d)?.takeIf { it >= 0 }
     ListItem(
         headlineContent = { Text(d.description, maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -148,11 +149,10 @@ private fun DeliveryRow(d: Delivery, carrierName: String?, onClick: () -> Unit) 
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                val meta = listOfNotNull(carrierName, d.latestEvent?.date?.takeIf { it.isNotBlank() }?.let(Dates::eventDate))
-                if (meta.isNotEmpty()) {
+                deliveryWhen(d)?.let {
                     Text(
-                        meta.joinToString(" · "),
-                        style = MaterialTheme.typography.labelMedium,
+                        it,
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = 2.dp),
