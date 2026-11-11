@@ -1,5 +1,6 @@
 <resources>
     <color name="icon_background">#2F6BFF</color>
-    <color name="window_light">#F2F2F7</color>
-    <color name="window_dark">#000000</color>
+    <!-- Launch background: the fallback scheme's surface (see ui/Theme.kt). -->
+    <color name="window_light">#FAF8FF</color>
+    <color name="window_dark">#11131B</color>
 </resources>
