@@ -1,45 +1,42 @@
 package com.ricmakepeace.courier.ui
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LargeTopAppBar
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.ricmakepeace.courier.UiState
 import com.ricmakepeace.courier.data.Dates
 import com.ricmakepeace.courier.data.Delivery
@@ -60,65 +57,58 @@ fun DeliveryListScreen(
         // Soonest first; deliveries without a date keep Parcel's order at the end.
         open.sortedBy { Dates.daysUntil(it) ?: Long.MAX_VALUE } to done
     }
+    val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
-    PullToRefreshBox(
-        isRefreshing = state.refreshing,
-        onRefresh = onRefresh,
-        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
-    ) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 48.dp),
-        ) {
-            item(key = "header") {
-                LargeHeader(
-                    subtitle = if (state.hasKey) Dates.updatedAgo(state.lastUpdated) else null,
-                    showAdd = state.hasKey,
-                    onAdd = onAdd,
-                    onSettings = onSettings,
-                )
-            }
-            when {
-                !state.hasKey -> item(key = "connect") { ConnectCard(onSettings) }
-                !state.cacheLoaded -> Unit
-                state.visibleDeliveries.isEmpty() -> item(key = "empty") { EmptyState(state.lastUpdated == 0L) }
-                else -> {
-                    deliverySection("Active", active, carrierNames, onOpen)
-                    deliverySection("Delivered", delivered, carrierNames, onOpen)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun LargeHeader(subtitle: String?, showAdd: Boolean, onAdd: () -> Unit, onSettings: () -> Unit) {
-    Column(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 4.dp)) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-            horizontalArrangement = Arrangement.End,
-        ) {
-            IconButton(onClick = onSettings) {
-                Icon(Icons.Rounded.Settings, "Settings", tint = MaterialTheme.colorScheme.primary)
-            }
-            if (showAdd) {
-                IconButton(onClick = onAdd) {
-                    Icon(Icons.Rounded.Add, "Add delivery", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
-                }
-            }
-        }
-        Text(
-            "Deliveries",
-            style = MaterialTheme.typography.displaySmall,
-            modifier = Modifier.padding(horizontal = 20.dp),
-        )
-        if (subtitle != null) {
-            Text(
-                subtitle,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
+    Scaffold(
+        modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
+        topBar = {
+            LargeTopAppBar(
+                title = {
+                    Column {
+                        Text("Deliveries", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (state.hasKey) {
+                            Text(
+                                Dates.updatedAgo(state.lastUpdated),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                },
+                actions = {
+                    IconButton(onClick = onSettings) { Icon(Icons.Rounded.Settings, "Settings") }
+                },
+                scrollBehavior = scroll,
             )
+        },
+        floatingActionButton = {
+            if (state.hasKey) {
+                FloatingActionButton(onClick = onAdd) { Icon(Icons.Rounded.Add, "Add delivery") }
+            }
+        },
+    ) { padding ->
+        PullToRefreshBox(
+            isRefreshing = state.refreshing,
+            onRefresh = onRefresh,
+            modifier = Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()),
+        ) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                // Room at the end so the FAB never covers the last delivery.
+                contentPadding = PaddingValues(bottom = padding.calculateBottomPadding() + 88.dp),
+            ) {
+                when {
+                    !state.hasKey -> item(key = "connect") { ConnectCard(onSettings) }
+                    !state.cacheLoaded -> Unit
+                    state.visibleDeliveries.isEmpty() -> item(key = "empty") { EmptyState(state.lastUpdated == 0L) }
+                    else -> {
+                        deliverySection("Active", active, carrierNames, onOpen)
+                        deliverySection("Delivered", delivered, carrierNames, onOpen)
+                    }
+                }
+            }
         }
     }
 }
@@ -130,7 +120,7 @@ private fun LazyListScope.deliverySection(
     onOpen: (Delivery) -> Unit,
 ) {
     if (items.isEmpty()) return
-    item(key = "section-$title") { SectionHeader(title) }
+    item(key = "section-$title") { SectionTitle(title) }
     // Keyed by delivery, not position, so rows keep their identity when the order changes.
     // A repeated id (not expected from Parcel) gets a suffix instead of crashing the list.
     val seen = HashMap<String, Int>()
@@ -140,71 +130,54 @@ private fun LazyListScope.deliverySection(
         if (n == 1) "$title-${d.id}" else "$title-${d.id}#$n"
     }
     itemsIndexed(items, key = { i, _ -> keys[i] }) { i, d ->
-        GroupedItem(index = i, count = items.size, dividerInset = 68.dp) {
-            DeliveryRow(d, carrierNames[d.carrierCode], onClick = { onOpen(d) })
+        GroupCard(index = i, count = items.size, onClick = { onOpen(d) }) {
+            DeliveryRow(d, carrierNames[d.carrierCode])
         }
     }
 }
 
 @Composable
-private fun DeliveryRow(d: Delivery, carrierName: String?, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        StatusIcon(d.status)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                d.description,
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                d.latestEvent?.text?.takeIf { it.isNotBlank() } ?: d.status.label,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            val meta = listOfNotNull(carrierName, d.latestEvent?.date?.takeIf { it.isNotBlank() }?.let(Dates::eventDate))
-            if (meta.isNotEmpty()) {
+private fun DeliveryRow(d: Delivery, carrierName: String?) {
+    val days = Dates.daysUntil(d)?.takeIf { it >= 0 }
+    ListItem(
+        headlineContent = { Text(d.description, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        supportingContent = {
+            Column {
                 Text(
-                    meta.joinToString(" · "),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                    maxLines = 1,
+                    d.latestEvent?.text?.takeIf { it.isNotBlank() } ?: d.status.label,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 2.dp),
                 )
+                val meta = listOfNotNull(carrierName, d.latestEvent?.date?.takeIf { it.isNotBlank() }?.let(Dates::eventDate))
+                if (meta.isNotEmpty()) {
+                    Text(
+                        meta.joinToString(" · "),
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
             }
-        }
-        DaysBadge(d)
-        Icon(
-            Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null,
-            tint = MaterialTheme.colorScheme.outline,
-        )
-    }
+        },
+        leadingContent = { StatusIcon(d.status) },
+        trailingContent = days?.let { { DaysBadge(it, d.status) } },
+        colors = cardListItemColors(),
+    )
 }
 
-/** The big "days to go" number on the right of each active delivery. */
+/** The big "days to go" number at the end of each active delivery. */
 @Composable
-private fun DaysBadge(d: Delivery) {
-    val days = Dates.daysUntil(d) ?: return
-    if (days < 0) return
-    Column(
-        Modifier.padding(start = 8.dp).width(52.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
+private fun DaysBadge(days: Long, status: DeliveryStatus) {
+    Column(Modifier.widthIn(min = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         if (days == 0L) {
-            Text("Today", color = d.status.color, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            Text("Today", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = status.color)
         } else {
-            Text("$days", color = d.status.color, fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 28.sp)
+            Text("$days", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = status.color)
             Text(
                 if (days == 1L) "day" else "days",
+                style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 11.sp,
             )
         }
     }
@@ -213,27 +186,23 @@ private fun DaysBadge(d: Delivery) {
 @Composable
 private fun ConnectCard(onSettings: () -> Unit) {
     val uri = LocalUriHandler.current
-    Column(Modifier.padding(top = 24.dp)) {
-        InsetCard(Modifier.padding(20.dp)) {
-            Text("Connect your Parcel account", style = MaterialTheme.typography.titleMedium)
-            Text(
-                "This app shows the same deliveries as Parcel on your Mac and iPhone. " +
-                    "It needs a Parcel Premium subscription, so if you don't have one yet, " +
-                    "please subscribe in Parcel first. It's what makes Courier possible.\n\n" +
-                    "Then get your Parcel API key:\n\n" +
-                    "1. Open web.parcelapp.net and sign in\n" +
-                    "2. Click \"API\", then \"Create a Key\"\n" +
-                    "3. Copy the key and paste it in Settings",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 8.dp, bottom = 16.dp),
-            )
-            Button(onClick = onSettings, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
-                Text("Add API key")
-            }
-            TextButton(onClick = { uri.openUri(PARCEL_URL) }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
-                Text("Get Parcel Premium")
-            }
+    TonalCard(Modifier.padding(top = 16.dp)) {
+        Text("Connect your Parcel account", style = MaterialTheme.typography.titleLarge)
+        Text(
+            "This app shows the same deliveries as Parcel on your Mac and iPhone. " +
+                "It needs a Parcel Premium subscription, so if you don't have one yet, " +
+                "please subscribe in Parcel first. It's what makes Courier possible.\n\n" +
+                "Then get your Parcel API key:\n\n" +
+                "1. Open web.parcelapp.net and sign in\n" +
+                "2. Click \"API\", then \"Create a Key\"\n" +
+                "3. Copy the key and paste it in Settings",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 8.dp, bottom = 16.dp),
+        )
+        Button(onClick = onSettings, modifier = Modifier.fillMaxWidth()) { Text("Add API key") }
+        TextButton(onClick = { uri.openUri(PARCEL_URL) }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
+            Text("Get Parcel Premium")
         }
     }
 }
@@ -246,7 +215,7 @@ private fun EmptyState(neverLoaded: Boolean) {
     ) {
         Icon(
             Icons.Rounded.Inventory2, contentDescription = null,
-            tint = MaterialTheme.colorScheme.outline, modifier = Modifier.size(56.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(56.dp),
         )
         Text(
             if (neverLoaded) "Pull down to load your deliveries" else "No deliveries",

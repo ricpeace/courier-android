@@ -291,8 +291,9 @@ fun TonalCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.()
     }
 }
 
-private val TransparentListItem @Composable get() =
-    ListItemDefaults.colors(containerColor = Color.Transparent)
+/** List item colours for rows that sit on a [GroupCard], which supplies the background. */
+@Composable
+internal fun cardListItemColors() = ListItemDefaults.colors(containerColor = Color.Transparent)
 
 /** A Material list item on a tonal card: headline, optional supporting text, leading and trailing slots. */
 @Composable
@@ -309,7 +310,7 @@ fun ListRow(
         supportingContent = supporting?.let { { Text(it) } },
         leadingContent = leading,
         trailingContent = trailing,
-        colors = TransparentListItem,
+        colors = cardListItemColors(),
         modifier = modifier,
     )
 }
