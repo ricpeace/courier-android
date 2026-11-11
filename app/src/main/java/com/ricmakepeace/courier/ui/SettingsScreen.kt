@@ -1,8 +1,6 @@
 package com.ricmakepeace.courier.ui
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
@@ -10,13 +8,24 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material3.Button
+import androidx.compose.material3.LargeTopAppBar
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -30,7 +39,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.input.KeyboardType
@@ -66,6 +74,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     hasKey: Boolean,
@@ -98,9 +107,16 @@ fun SettingsScreen(
     var keyInput by remember { mutableStateOf("") }
     var showKey by rememberSaveable { mutableStateOf(false) }
 
+    val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     Scaffold(
-        topBar = { NavBar(title = "Settings", backLabel = "Deliveries", onBack = onBack) },
-        containerColor = MaterialTheme.colorScheme.background,
+        modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
+        topBar = {
+            LargeTopAppBar(
+                title = { Text("Settings") },
+                navigationIcon = { BackButton(onBack) },
+                scrollBehavior = scroll,
+            )
+        },
     ) { padding ->
         Column(
             Modifier
@@ -110,8 +126,8 @@ fun SettingsScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(bottom = 32.dp),
         ) {
-            SectionHeader("Parcel account")
-            InsetCard(Modifier.padding(16.dp)) {
+            SectionTitle("Parcel account")
+            TonalCard {
                 Text(
                     if (hasKey) "Connected. Paste a new key below to replace it."
                     else "Courier needs a Parcel Premium subscription. If you have one, get your API key at " +
@@ -139,35 +155,23 @@ fun SettingsScreen(
                 Button(
                     onClick = { onSaveKey(keyInput); keyInput = "" },
                     enabled = keyInput.isNotBlank(),
-                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
                 ) { Text(if (hasKey) "Replace key" else "Save key") }
             }
             Spacer(Modifier.height(16.dp))
-            GroupedItem(index = 0, count = 2) {
-                LinkRow("Open web.parcelapp.net") { uri.openUri("https://web.parcelapp.net") }
-            }
-            GroupedItem(index = 1, count = 2) {
-                if (hasKey) LinkRow("Disconnect", destructive = true, onClick = onSignOut)
-                else LinkRow("Get Parcel Premium") { uri.openUri(PARCEL_URL) }
-            }
+            LinkRow("Open web.parcelapp.net", index = 0, count = 2, external = true) { uri.openUri("https://web.parcelapp.net") }
+            if (hasKey) LinkRow("Disconnect", index = 1, count = 2, destructive = true, onClick = onSignOut)
+            else LinkRow("Get Parcel Premium", index = 1, count = 2, external = true) { uri.openUri(PARCEL_URL) }
 
-            SectionHeader("Notifications")
-            GroupedItem(index = 0, count = 1) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Delivery updates", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            "Get notified when a delivery changes",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(checked = notificationsEnabled, onCheckedChange = onToggleNotifications, enabled = hasKey)
-                }
+            SectionTitle("Notifications")
+            GroupCard(index = 0, count = 1) {
+                SwitchListRow(
+                    headline = "Delivery updates",
+                    supporting = "Get notified when a delivery changes",
+                    checked = notificationsEnabled,
+                    onCheckedChange = onToggleNotifications,
+                    enabled = hasKey,
+                )
             }
 
             if (hasKey && notificationsEnabled) {
@@ -175,24 +179,22 @@ fun SettingsScreen(
                 CheckFrequency(refreshSettings, nextCheckAt, closeWatchCount, onRefreshSettingsChange)
             }
 
-            SectionHeader("On-device AI (Experimental)")
+            SectionTitle("On-device AI (Experimental)")
             // Offered only when AICore says the model can be fetched; the app never downloads it unasked.
             val showDownload = aiEnabled && !aiAvailable && (aiDownloadable || aiDownload != null)
-            GroupedItem(index = 0, count = if (showDownload) 2 else 1) {
-                SwitchRow(
-                    title = "Gemini Nano helpers",
-                    subtitle = "Reads dispatch emails, explains statuses, places hard-to-find depots",
+            GroupCard(index = 0, count = if (showDownload) 2 else 1) {
+                SwitchListRow(
+                    headline = "Gemini Nano helpers",
+                    supporting = "Reads dispatch emails, explains statuses, places hard-to-find depots",
                     checked = aiEnabled,
                     onCheckedChange = onToggleAi,
                 )
             }
             if (showDownload) {
-                GroupedItem(index = 1, count = 2) {
-                    if (aiDownload == null) {
-                        LinkRow("Download Gemini Nano", onClick = onDownloadAi)
-                    } else {
-                        DownloadProgressRow(aiDownload)
-                    }
+                if (aiDownload == null) {
+                    LinkRow("Download Gemini Nano", index = 1, count = 2, icon = Icons.Rounded.Download, onClick = onDownloadAi)
+                } else {
+                    GroupCard(index = 1, count = 2) { DownloadProgressRow(aiDownload) }
                 }
             }
             SectionFooter(
@@ -208,20 +210,20 @@ fun SettingsScreen(
                 },
             )
 
-            SectionHeader("Parcel limits")
-            GroupedItem(index = 0, count = 2) {
-                KeyValueRow("Refreshes this hour", "$readsUsed of ${DeliveryRepository.READ_LIMIT}")
+            SectionTitle("Parcel limits")
+            GroupCard(index = 0, count = 2) {
+                ValueListRow("Refreshes this hour", "$readsUsed of ${DeliveryRepository.READ_LIMIT}")
             }
-            GroupedItem(index = 1, count = 2) {
-                KeyValueRow("Additions left today", "$addsLeft of ${DeliveryRepository.ADD_LIMIT}")
+            GroupCard(index = 1, count = 2) {
+                ValueListRow("Additions left today", "$addsLeft of ${DeliveryRepository.ADD_LIMIT}")
             }
             SectionFooter(
                 "Parcel's API allows 20 refreshes an hour and 20 new deliveries a day. " +
                     "The app shows what Parcel's server last fetched from the carrier.",
             )
 
-            SectionHeader("About")
-            InsetCard(Modifier.padding(16.dp)) {
+            SectionTitle("About")
+            TonalCard {
                 Text(
                     "Courier is an unofficial Android companion for Parcel, built on Parcel's official API. " +
                         "To edit, rename or delete deliveries, use Parcel on your Mac or web.parcelapp.net.",
@@ -237,7 +239,7 @@ fun SettingsScreen(
 private fun DownloadProgressRow(progress: AiDownloadProgress) {
     val context = LocalContext.current
     val total = progress.totalBytes
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp)) {
         Text(
             if (total > 0) {
                 "Downloading… ${Formatter.formatShortFileSize(context, progress.bytesDownloaded)} of " +
@@ -256,14 +258,47 @@ private fun DownloadProgressRow(progress: AiDownloadProgress) {
     }
 }
 
+/** A tappable row that opens something or acts: external links get the "opens elsewhere" icon. */
 @Composable
-private fun LinkRow(text: String, destructive: Boolean = false, onClick: () -> Unit) {
-    Text(
-        text,
-        style = MaterialTheme.typography.bodyLarge,
-        color = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp),
-    )
+private fun LinkRow(
+    text: String,
+    index: Int,
+    count: Int,
+    destructive: Boolean = false,
+    external: Boolean = false,
+    icon: ImageVector? = null,
+    onClick: () -> Unit,
+) {
+    GroupCard(index = index, count = count, onClick = onClick) {
+        ListRow(
+            headline = text,
+            headlineColor = if (destructive) MaterialTheme.colorScheme.error else Color.Unspecified,
+            leading = icon?.let { { Icon(it, null) } },
+            trailing = if (external) {
+                { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+            } else null,
+        )
+    }
+}
+
+/** One option of a single-choice list, with a radio button. */
+@Composable
+private fun ChoiceRow(label: String, detail: String?, selected: Boolean, index: Int, count: Int, onClick: () -> Unit) {
+    GroupCard(
+        index = index,
+        count = count,
+        onClick = onClick,
+        modifier = Modifier.semantics {
+            this.selected = selected
+            role = Role.RadioButton
+        },
+    ) {
+        ListRow(
+            headline = label,
+            supporting = detail,
+            leading = { RadioButton(selected = selected, onClick = null) },
+        )
+    }
 }
 
 @Composable
@@ -276,22 +311,11 @@ private fun CheckFrequency(
     var pickingTime by rememberSaveable { mutableStateOf(false) }
     val timeFormat = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
 
-    SectionHeader("Check for updates")
+    SectionTitle("Check for updates")
     val options = RefreshInterval.entries
     options.forEachIndexed { i, option ->
-        GroupedItem(index = i, count = options.size) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clickable { onChange(settings.copy(interval = option)) }
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(option.label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                if (option == settings.interval) {
-                    Icon(Icons.Rounded.Check, "Selected", tint = MaterialTheme.colorScheme.primary)
-                }
-            }
+        ChoiceRow(option.label, null, option == settings.interval, i, options.size) {
+            onChange(settings.copy(interval = option))
         }
     }
 
@@ -302,28 +326,18 @@ private fun CheckFrequency(
         Spacer(Modifier.height(16.dp))
         var row = 0
         if (daily) {
-            GroupedItem(index = row++, count = extraRows) {
-                Row(Modifier.fillMaxWidth().clickable { pickingTime = true }) {
-                    KeyValueRow("Time", settings.dailyTime.format(timeFormat))
-                }
+            GroupCard(index = row++, count = extraRows, onClick = { pickingTime = true }) {
+                ValueListRow("Time", settings.dailyTime.format(timeFormat))
             }
         }
         if (smartAllowed) {
-            GroupedItem(index = row, count = extraRows) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Smart mode", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            "Every 15 minutes when a delivery is close",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(checked = settings.smart, onCheckedChange = { onChange(settings.copy(smart = it)) })
-                }
+            GroupCard(index = row, count = extraRows) {
+                SwitchListRow(
+                    headline = "Smart mode",
+                    supporting = "Every 15 minutes when a delivery is close",
+                    checked = settings.smart,
+                    onCheckedChange = { onChange(settings.copy(smart = it)) },
+                )
             }
         }
     }
@@ -391,26 +405,10 @@ private fun NotificationOptions(s: NotificationSettings, onChange: (Notification
     val timeFormat = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
     fun timeOf(minutes: Int) = LocalTime.of(minutes / 60, minutes % 60)
 
-    SectionHeader("Notify me about")
+    SectionTitle("Notify me about")
     NotifyLevel.entries.forEachIndexed { i, level ->
-        GroupedItem(index = i, count = NotifyLevel.entries.size) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clickable { onChange(s.copy(level = level)) }
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(level.label, style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        level.detail,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (level == s.level) Icon(Icons.Rounded.Check, "Selected", tint = MaterialTheme.colorScheme.primary)
-            }
+        ChoiceRow(level.label, level.detail, level == s.level, i, NotifyLevel.entries.size) {
+            onChange(s.copy(level = level))
         }
     }
     SectionFooter("Out for delivery, delivered and problems also reach your watch. Other updates stay on the phone, silently.")
@@ -424,52 +422,57 @@ private fun NotificationOptions(s: NotificationSettings, onChange: (Notification
     }
     Spacer(Modifier.height(16.dp))
     rows.forEachIndexed { i, row ->
-        GroupedItem(index = i, count = rows.size) {
-            when (row) {
-                "live" -> {
-                    val allowed = Notifier.canShowLiveUpdates(context)
-                    SwitchRow(
-                        title = "Live card on delivery day",
-                        subtitle = if (s.liveUpdates && !allowed) "Turned off in Android settings. Tap to allow."
+        when (row) {
+            "live" -> {
+                val allowed = Notifier.canShowLiveUpdates(context)
+                val fix = s.liveUpdates && !allowed
+                // When Android has blocked it, the whole row opens the setting that allows it.
+                GroupCard(
+                    index = i,
+                    count = rows.size,
+                    onClick = if (fix) {
+                        {
+                            // Only reachable on API 36+: the "live" row is added when liveSupported.
+                            @SuppressLint("InlinedApi")
+                            val promotion = Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS)
+                                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                            val general = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                            runCatching { context.startActivity(promotion) }
+                                .onFailure { context.startActivity(general) }
+                        }
+                    } else null,
+                ) {
+                    SwitchListRow(
+                        headline = "Live card on delivery day",
+                        supporting = if (fix) "Turned off in Android settings. Tap to allow."
                         else "Status bar and lock screen while it's out for delivery",
                         checked = s.liveUpdates,
                         onCheckedChange = { onChange(s.copy(liveUpdates = it)) },
-                        onClick = if (s.liveUpdates && !allowed) {
-                            {
-                                // Only reachable on API 36+: the "live" row is added when liveSupported.
-                                @SuppressLint("InlinedApi")
-                                val promotion = Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS)
-                                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                                val general = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                                runCatching { context.startActivity(promotion) }
-                                    .onFailure { context.startActivity(general) }
-                            }
-                        } else null,
                     )
                 }
-                "quiet" -> SwitchRow(
-                    title = "Quiet hours",
-                    subtitle = "No background checks or alerts; catches up when they end",
+            }
+            "quiet" -> GroupCard(index = i, count = rows.size) {
+                SwitchListRow(
+                    headline = "Quiet hours",
+                    supporting = "No background checks or alerts; catches up when they end",
                     checked = s.quietHours,
                     onCheckedChange = { onChange(s.copy(quietHours = it)) },
                 )
-                else -> {
-                    val minutes = if (row == "start") s.quietStart else s.quietEnd
-                    Row(Modifier.fillMaxWidth().clickable { pickingQuiet = row }) {
-                        KeyValueRow(if (row == "start") "From" else "Until", timeOf(minutes).format(timeFormat))
-                    }
+            }
+            else -> {
+                val minutes = if (row == "start") s.quietStart else s.quietEnd
+                GroupCard(index = i, count = rows.size, onClick = { pickingQuiet = row }) {
+                    ValueListRow(if (row == "start") "From" else "Until", timeOf(minutes).format(timeFormat))
                 }
             }
         }
     }
     Spacer(Modifier.height(16.dp))
-    GroupedItem(index = 0, count = 1) {
-        LinkRow("Sounds and vibration") {
-            context.startActivity(
-                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
-            )
-        }
+    LinkRow("Sounds and vibration", index = 0, count = 1, external = true) {
+        context.startActivity(
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
+        )
     }
     SectionFooter("Choose a different sound for each type, such as out for delivery or problems, in Android's settings.")
 
@@ -483,28 +486,5 @@ private fun NotificationOptions(s: NotificationSettings, onChange: (Notification
                 onChange(if (which == "start") s.copy(quietStart = minute) else s.copy(quietEnd = minute))
             },
         )
-    }
-}
-
-@Composable
-private fun SwitchRow(
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    onClick: (() -> Unit)? = null,
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
