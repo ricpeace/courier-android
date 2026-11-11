@@ -156,7 +156,7 @@ fun DeliveryMapCard(delivery: Delivery, stops: List<RouteStop>) {
     var fullScreen by remember { mutableStateOf(false) }
     val accent = delivery.status.color
 
-    Box(Modifier.padding(top = 16.dp)) {
+    Box {
         GroupCard(index = 0, count = 1) {
             Box(Modifier.fillMaxWidth().height(200.dp)) {
                 // Paused under the full-screen map, so only one map renders at a time.
