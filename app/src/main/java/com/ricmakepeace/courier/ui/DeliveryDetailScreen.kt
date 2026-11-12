@@ -41,6 +41,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -59,9 +60,13 @@ import com.ricmakepeace.courier.data.Delivery
 import com.ricmakepeace.courier.data.DeliveryEvent
 import com.ricmakepeace.courier.data.DeliveryStatus
 import com.ricmakepeace.courier.data.TrackingLinks
+import kotlinx.coroutines.launch
 
-/** Longer histories show this many updates, newest first, until "Show all" is tapped. */
+/** Longer histories show this many updates, newest first, until "Show all" is tapped ("Show fewer" undoes it). */
 private const val HISTORY_PREVIEW = 3
+
+/** The list position of the tracking history's (hidden) heading: just after the header. */
+private const val HISTORY_ITEM = 1
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -79,6 +84,7 @@ fun DeliveryDetailScreen(
     val stops = rememberRouteStops(delivery?.events.orEmpty())
     var showAllHistory by rememberSaveable(delivery?.id) { mutableStateOf(false) }
     val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
     // The name is the heading at the top of the list; the bar shows it only once that has scrolled away.
     val headerGone by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 } }
     val scroll = TopAppBarDefaults.pinnedScrollBehavior()
@@ -163,22 +169,30 @@ fun DeliveryDetailScreen(
                 }
             } else {
                 // A short history shows in full; hiding just one update behind a button isn't worth it.
-                val collapsed = !showAllHistory && events.size > HISTORY_PREVIEW + 1
+                val expandable = events.size > HISTORY_PREVIEW + 1
+                val collapsed = !showAllHistory && expandable
                 val shown = if (collapsed) events.take(HISTORY_PREVIEW) else events
-                val cards = shown.size + if (collapsed) 1 else 0
+                val cards = shown.size + if (expandable) 1 else 0
                 itemsIndexed(shown) { i, event ->
                     // One card for the whole history, so the line runs unbroken from stop to stop.
                     GroupCard(index = i, count = cards, joined = true) {
                         TimelineRow(event, isFirst = i == 0, isLast = i == shown.lastIndex, accent = delivery.status.color)
                     }
                 }
-                if (collapsed) {
-                    item(key = "history-more") {
+                if (expandable) {
+                    item(key = "history-toggle") {
                         GroupCard(index = cards - 1, count = cards, joined = true) {
                             TextButton(
-                                onClick = { showAllHistory = true },
+                                onClick = {
+                                    showAllHistory = collapsed
+                                    // Folding a long list from far down would leave the map on screen
+                                    // and the history above it: go back to the start of the history.
+                                    if (!collapsed) scope.launch {
+                                        if (listState.firstVisibleItemIndex > HISTORY_ITEM) listState.scrollToItem(HISTORY_ITEM)
+                                    }
+                                },
                                 modifier = Modifier.padding(start = 36.dp, bottom = 4.dp),
-                            ) { Text("Show all ${events.size} updates") }
+                            ) { Text(if (collapsed) "Show all ${events.size} updates" else "Show fewer updates") }
                         }
                     }
                 }
