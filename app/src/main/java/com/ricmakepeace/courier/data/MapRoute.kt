@@ -25,18 +25,27 @@ object MapRoute {
         RegexOption.IGNORE_CASE,
     )
     private val TRAILING_NOTE = Regex("\\s*\\([^()]*\\)\\s*$")
+    /**
+     * Royal Mail site codes after a town: "CROYDON AMC", "LANGLEY HWDC", "DORCAN PDO". Capitals only,
+     * so ordinary words aren't touched, and not DC or SC, which end US place names ("Washington DC").
+     * The code says the place is in the UK, which the geocoder needs for a name like "Langley".
+     */
+    private val TRAILING_CODE = Regex("\\s+(?:AMC|AMU|HWDC|IMC|MC|NDC|PDO|RDC|WDC|DO)$")
     private val SPACES = Regex("\\s+")
+    private const val IN_UK = ", United Kingdom"
 
     /**
      * What to ask the geocoder for a carrier's location text: drops sorting-site labels in front
-     * ("Hub 3 - Bristol" → "Bristol"), notes in brackets at the end ("Leeds (Delivered to
-     * neighbour)" → "Leeds") and extra spaces. Falls back to the tidied text if nothing would be left.
+     * ("Hub 3 - Bristol" → "Bristol"), Royal Mail site codes after the town ("LANGLEY HWDC" →
+     * "LANGLEY, United Kingdom"),
+     * notes in brackets at the end ("Leeds (Delivered to neighbour)" → "Leeds") and extra spaces.
+     * Falls back to the tidied text if nothing would be left.
      */
     fun cleanLocationQuery(raw: String): String {
         val tidy = raw.replace(SPACES, " ").trim()
         var s = tidy
         while (true) {
-            val next = s.replace(TRAILING_NOTE, "").replaceFirst(SITE_PREFIX, "").trim()
+            val next = s.replace(TRAILING_NOTE, "").replaceFirst(SITE_PREFIX, "").replace(TRAILING_CODE, IN_UK).trim()
             if (next == s) break
             s = next
         }

@@ -412,6 +412,9 @@ class OnDeviceAiTest {
         assertNull(AiPrompts.parseHubLocation("Unknown location", "XYZ"))
         assertNull(AiPrompts.parseHubLocation("", "XYZ"))
         assertNull(AiPrompts.parseHubLocation("LANGLEY HWDC", "LANGLEY HWDC")) // just an echo
+        assertNull(AiPrompts.parseHubLocation("KOELNBONN, Germany", "KOELNBONN")) // an echo with a country
+        assertNull(AiPrompts.parseHubLocation("Langley-HWDC, UK", "LANGLEY HWDC"))
+        assertEquals("Cologne, Germany", AiPrompts.parseHubLocation("Cologne, Germany", "KOELNBONN"))
         assertNull(AiPrompts.parseHubLocation("{\"city\": \"Slough\"}", "LANGLEY HWDC"))
         assertNull(AiPrompts.parseHubLocation("12345", "LANGLEY HWDC"))
         assertNull(AiPrompts.parseHubLocation("A".repeat(200), "LANGLEY HWDC"))

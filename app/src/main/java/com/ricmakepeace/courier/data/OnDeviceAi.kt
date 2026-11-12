@@ -492,7 +492,10 @@ internal object AiPrompts {
         appendLine("Reply with only \"City, Country\" on one line, or UNKNOWN if you can't tell.")
     }.trimEnd()
 
-    /** One "City, Country" line; null for no answer, an echo of the input, or anything that isn't a place. */
+    /**
+     * One "City, Country" line; null for no answer, anything that isn't a place, or an echo of the
+     * input, even with a country added ("KOELNBONN, Germany"): the geocoder already failed on that name.
+     */
     fun parseHubLocation(answer: String, raw: String): String? {
         val line = stripFences(answer).lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: return null
         val place = line
@@ -502,7 +505,7 @@ internal object AiPrompts {
         if (place.lowercase() in NO_ANSWER || place.contains("unknown", ignoreCase = true)) return null
         if (place.length !in 2..MAX_PLACE || place.none(Char::isLetter)) return null
         if (place.any { it in "{}[]<>|" }) return null
-        if (place.equals(raw.trim(), ignoreCase = true)) return null
+        if (compact(place.substringBefore(',')) == compact(raw)) return null
         return place
     }
 

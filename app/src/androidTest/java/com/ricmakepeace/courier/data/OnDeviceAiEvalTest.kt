@@ -1,32 +1,45 @@
 package com.ricmakepeace.courier.data
 
+import android.location.Address
+import android.location.Geocoder
 import android.os.Build
 import android.os.SystemClock
 import android.util.Log
 import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
 import com.ricmakepeace.courier.MainActivity
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
+import java.io.IOException
 import java.text.Normalizer
 import java.time.LocalDateTime
 import java.util.Locale
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 /**
  * Golden-set evaluation of the real Gemini Nano model on a phone, through the app's own prompts
  * and answer checks ([AiPrompts]). Three suites: extracting delivery details from messages,
- * shortening names and updates, and turning carrier hub codes into "Town, Country".
+ * shortening names and updates, and placing carrier hub names. Hub names go the way they do in
+ * the app ([PlaceLookup]): cleaned ([MapRoute.cleanLocationQuery]), tried with the phone's map
+ * search, and only then given to the AI.
  *
  * Skipped (not failed) wherever AICore doesn't offer the model: emulators, CI, phones without
  * Gemini Nano or with the model not downloaded yet.
  *
- * Run on a plugged-in, unlocked Pixel:
- *   ./gradlew connectedDebugAndroidTest
- * Scorecard (Markdown): adb logcat -d -s CourierEval
+ * Run on a plugged-in, unlocked, online Pixel. Not with connectedDebugAndroidTest, which uninstalls
+ * the app (and its data) afterwards; install both APKs with `adb install -r`, then:
+ *   adb shell am instrument -w -e class com.ricmakepeace.courier.data.OnDeviceAiEvalTest \
+ *     com.ricmakepeace.courier.test/androidx.test.runner.AndroidJUnitRunner
+ * Scorecard (Markdown): adb logcat -d -s CourierEval -v raw
  *
  * The app's screen is opened first because AICore only serves the app in the foreground.
  */
@@ -225,7 +238,7 @@ class OnDeviceAiEvalTest {
         HubCase("SWINDON MC", emptyList(), setOf("swindon"), uk),
         HubCase("GATWICK AMU", emptyList(), setOf("gatwick", "crawley", "horley"), uk),
         HubCase("DORCAN PDO", emptyList(), setOf("swindon", "dorcan"), uk),
-        HubCase("SZX", listOf("Shenzhen"), setOf("shenzhen"), setOf("china", "prc", "people's republic of china")),
+        HubCase("SZX", listOf("Shenzhen"), setOf("shenzhen", "shenzhen shi"), setOf("china", "prc", "people's republic of china")),
         HubCase("KOELNBONN", listOf("Germany"), setOf("cologne", "koln", "bonn"), setOf("germany", "deutschland")),
     )
 
@@ -308,18 +321,97 @@ class OnDeviceAiEvalTest {
         return ShortResult(c, accepted, raw, answer)
     }
 
-    private class HubResult(val case: HubCase, val place: String?, val answer: Answer) {
-        val town get() = place?.substringBefore(',')?.let(::plain)
-        val country get() = place?.takeIf { ',' in it }?.substringAfterLast(',')?.let(::plain)
-        val townOk get() = town?.let { t -> t in case.towns || t.split('/', '-').any { it.trim() in case.towns } } == true
-        val countryOk get() = country in case.countries
-        val pass get() = townOk && countryOk
+    /** The first place the phone's map search found, as the app's map would show it. */
+    private class Found(val label: String, val towns: List<String>, val countries: List<String>)
+
+    /** Up to [MAP_RESULTS] places, best first; with no other scans to compare, the app uses the first. */
+    private class MapSearch(val results: List<Found>, val ms: Long, val error: String?) {
+        val found get() = results.firstOrNull()
+    }
+
+    private class HubResult(
+        val case: HubCase,
+        val asked: String,
+        val map: MapSearch,
+        val place: String?,
+        val answer: Answer,
+    ) {
+        private val found = map.found
+
+        /**
+         * The model's own answer, judged before the app's checks: those refuse a town that is just
+         * the name asked about ("CROYDON" → "Croydon, United Kingdom"), which the map search covers.
+         */
+        val aiOk = answer.text?.lineSequence()?.map { it.trim() }?.firstOrNull { it.isNotEmpty() }?.let { line ->
+            ',' in line && matchesTown(plain(line.substringBefore(',')), case.towns) &&
+                plain(line.substringAfterLast(',').trim('.', '"')) in case.countries
+        } == true
+        private val placeOk = place != null && ',' in place && matchesTown(plain(place.substringBefore(',')), case.towns) &&
+            plain(place.substringAfterLast(',')) in case.countries
+
+        // What the app goes with: the map search when it finds something, else the AI's checked answer.
+        val townOk = if (found != null) found.towns.any { matchesTown(it, case.towns) } else placeOk
+        val countryOk = if (found != null) found.countries.any { it in case.countries } else placeOk
+        val pass = townOk && countryOk
+
+        /** Another of the map search's places is the right one: on a real route the app may pick it. */
+        val laterMatch = map.results.drop(1).any { f -> f.towns.any { matchesTown(it, case.towns) } && f.countries.any { it in case.countries } }
+        val mapLabel = found?.let { f ->
+            f.label + if (map.results.size > 1) " (+${map.results.size - 1} more${if (laterMatch) ", one right" else ""})" else ""
+        } ?: map.error
+        val appUses = found?.let { "${it.label} (map)" } ?: place?.let { "$it (AI)" }
     }
 
     private suspend fun runHub(c: HubCase): HubResult {
-        val answer = ask(AiPrompts.hubLocation(c.raw, c.adjacent))
-        return HubResult(c, answer.text?.let { AiPrompts.parseHubLocation(it, c.raw) }, answer)
+        val asked = MapRoute.cleanLocationQuery(c.raw)
+        val nearby = c.adjacent.map(MapRoute::cleanLocationQuery)
+        val map = mapSearch(asked)
+        // Asked every time for the record; the app only asks when the map search finds nothing.
+        val answer = ask(AiPrompts.hubLocation(asked, nearby))
+        return HubResult(c, asked, map, answer.text?.let { AiPrompts.parseHubLocation(it, asked) }, answer)
     }
+
+    private val geocoder: Geocoder? by lazy {
+        if (Geocoder.isPresent()) Geocoder(ApplicationProvider.getApplicationContext()) else null
+    }
+
+    private suspend fun mapSearch(name: String): MapSearch {
+        val g = geocoder ?: return MapSearch(emptyList(), 0, "no geocoder on this phone")
+        val start = SystemClock.elapsedRealtime()
+        return try {
+            val addresses = withTimeoutOrNull(MAP_TIMEOUT_MS) { geocode(g, name) }
+            val found = addresses.orEmpty().filter { it.hasLatitude() && it.hasLongitude() }.map {
+                Found(
+                    label = listOfNotNull(it.locality ?: it.subAdminArea ?: it.featureName, it.countryName).joinToString(", "),
+                    towns = listOfNotNull(it.locality, it.subLocality, it.subAdminArea, it.featureName).map(::plain),
+                    countries = listOfNotNull(it.countryName, it.countryCode).map(::plain),
+                )
+            }
+            MapSearch(found, SystemClock.elapsedRealtime() - start, if (addresses == null) "no answer in ${MAP_TIMEOUT_MS / 1000} s" else null)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            MapSearch(emptyList(), SystemClock.elapsedRealtime() - start, e.toString())
+        }
+    }
+
+    private suspend fun geocode(g: Geocoder, name: String): List<Address> =
+        if (Build.VERSION.SDK_INT >= 33) {
+            suspendCancellableCoroutine { cont ->
+                g.getFromLocationName(name, MAP_RESULTS, object : Geocoder.GeocodeListener {
+                    override fun onGeocode(addresses: MutableList<Address>) {
+                        if (cont.isActive) cont.resume(addresses)
+                    }
+
+                    override fun onError(errorMessage: String?) {
+                        if (cont.isActive) cont.resumeWithException(IOException(errorMessage))
+                    }
+                })
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            withContext(Dispatchers.IO) { g.getFromLocationName(name, MAP_RESULTS) }.orEmpty()
+        }
 
     // --- Scorecard ---------------------------------------------------------------------------
 
@@ -386,19 +478,24 @@ class OnDeviceAiEvalTest {
             )
             add("")
 
-            add("## 3. Hub normalisation: ${hubs.count { it.pass }}/${hubs.size} pass")
+            add("## 3. Hub names: ${hubs.count { it.pass }}/${hubs.size} pass")
             add("")
-            add("| Scan location | Nearby | Model said | Accepted | Town | Country | ms | Pass |")
-            add("|---|---|---|---|---|---|---:|---|")
+            add("As in the app: the name is cleaned, the phone's map search tries it, and the AI's answer is used only if the map search finds nothing. The AI is asked about every name anyway, so its own accuracy is on record.")
+            add("")
+            add("| Scan location | Asked as | Map search | Map ms | AI said | AI ms | App uses | Town | Country | Pass |")
+            add("|---|---|---|---:|---|---:|---|---|---|---|")
             for (r in hubs) {
                 add(
-                    "| ${r.case.raw} | ${cell(r.case.adjacent.joinToString().ifEmpty { null })} | ${cell(r.answer.text?.trim())} | ${cell(r.place)} " +
-                        "| ${mark(r.townOk)} | ${mark(r.countryOk)} | ${r.answer.ms} | ${pass(r.pass)}${r.answer.error?.let { " (${cell(it)})" } ?: ""} |",
+                    "| ${r.case.raw}${if (r.case.adjacent.isEmpty()) "" else " (near ${r.case.adjacent.joinToString()})"} | ${cell(r.asked)} " +
+                        "| ${cell(r.mapLabel)} | ${r.map.ms} | ${cell(r.answer.text?.trim() ?: r.answer.error)} | ${r.answer.ms} " +
+                        "| ${cell(r.appUses)} | ${mark(r.townOk)} | ${mark(r.countryOk)} | ${pass(r.pass)} |",
                 )
             }
             add("")
-            val ms = hubs.map { it.answer.ms }.sorted()
-            add("Latency: p50 ${percentile(ms, 50)} ms, p95 ${percentile(ms, 95)} ms.")
+            add("Map search placed ${hubs.count { it.map.found != null }}/${hubs.size}; the AI alone was right on ${hubs.count { it.aiOk }}/${hubs.size}.")
+            val aiMs = hubs.map { it.answer.ms }.sorted()
+            val mapMs = hubs.map { it.map.ms }.sorted()
+            add("Latency: AI p50 ${percentile(aiMs, 50)} ms, p95 ${percentile(aiMs, 95)} ms; map search p50 ${percentile(mapMs, 50)} ms, p95 ${percentile(mapMs, 95)} ms.")
             add("")
 
             add("## Overall: $passed/$total ($percent%)")
@@ -415,6 +512,8 @@ class OnDeviceAiEvalTest {
     companion object {
         private const val TAG = "CourierEval"
         private const val CALL_TIMEOUT_MS = 30_000L
+        private const val MAP_TIMEOUT_MS = 10_000L
+        private const val MAP_RESULTS = 5
         private const val MIN_PASS_PERCENT = 80
 
         private fun normalPostcode(s: String?) = s?.uppercase()?.filter { it.isLetterOrDigit() }
@@ -424,6 +523,12 @@ class OnDeviceAiEvalTest {
             Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").lowercase().trim().replace(Regex("\\s+"), " ")
 
         private fun words(s: String) = plain(s).replace("'", "").replace("’", "").split(Regex("[^\\p{L}\\p{N}]+")).toSet()
+
+        /** Spaces don't count ("Shen Zhen Shi" is "Shenzhen Shi"); "Cologne/Bonn" matches either. */
+        private fun matchesTown(town: String, towns: Set<String>): Boolean {
+            val wanted = towns.map { it.replace(" ", "") }
+            return (listOf(town) + town.split('/', '-')).any { it.replace(" ", "").trim() in wanted }
+        }
 
         private fun hasNegation(s: String) = words(s).any { it in AiPrompts.NEGATIONS }
 

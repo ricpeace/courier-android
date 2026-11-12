@@ -116,6 +116,22 @@ class MapRouteTest {
     }
 
     @Test
+    fun turnsRoyalMailSiteCodesIntoTheUk() {
+        assertEquals("CROYDON, United Kingdom", MapRoute.cleanLocationQuery("CROYDON AMC"))
+        assertEquals("LANGLEY, United Kingdom", MapRoute.cleanLocationQuery("LANGLEY HWDC"))
+        assertEquals("DORCAN, United Kingdom", MapRoute.cleanLocationQuery("DORCAN PDO"))
+        assertEquals("SWINDON, United Kingdom", MapRoute.cleanLocationQuery("SWINDON MC"))
+        assertEquals("GATWICK, United Kingdom", MapRoute.cleanLocationQuery("GATWICK AMU"))
+        assertEquals("CARDIFF, United Kingdom", MapRoute.cleanLocationQuery("CARDIFF DO (Van 4)"))
+        assertEquals("BHAM", MapRoute.cleanLocationQuery("HUB 3 - BHAM"))
+        // Only capitalised codes after a town; never the whole name, a word, or a US state.
+        assertEquals("MC", MapRoute.cleanLocationQuery("MC"))
+        assertEquals("Rio do", MapRoute.cleanLocationQuery("Rio do"))
+        assertEquals("Washington DC", MapRoute.cleanLocationQuery("Washington DC"))
+        assertEquals("SWINDONMC", MapRoute.cleanLocationQuery("SWINDONMC"))
+    }
+
+    @Test
     fun cleaningNeverLeavesNothing() {
         assertEquals("(Delivered)", MapRoute.cleanLocationQuery("(Delivered)"))
         assertEquals("Hub 3 -", MapRoute.cleanLocationQuery("Hub 3 -"))
