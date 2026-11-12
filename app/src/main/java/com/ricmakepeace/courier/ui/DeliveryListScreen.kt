@@ -20,7 +20,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -57,11 +57,11 @@ fun DeliveryListScreen(
         // Soonest first; deliveries without a date keep Parcel's order at the end.
         open.sortedBy { Dates.daysUntil(it) ?: Long.MAX_VALUE } to done
     }
-    val scroll = TopAppBarDefaults.pinnedScrollBehavior()
+    val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            LargeTopAppBar(
                 title = { Text("Deliveries", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 actions = {
                     IconButton(onClick = onSettings) { Icon(Icons.Rounded.Settings, "Settings") }
@@ -81,8 +81,8 @@ fun DeliveryListScreen(
             modifier = Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()),
         ) {
             LazyColumn(
-                // The bar's scroll connection (it tints the bar once the list scrolls under it) goes
-                // here, inside the pull-to-refresh box, so the two don't compete for the same drag.
+                // The bar's scroll connection goes here, inside the pull-to-refresh box, so dragging
+                // down re-expands a collapsed title before it can start a refresh.
                 modifier = Modifier.fillMaxSize().nestedScroll(scroll.nestedScrollConnection),
                 // Room at the end so the FAB never covers the last delivery.
                 contentPadding = PaddingValues(bottom = padding.calculateBottomPadding() + 88.dp),
