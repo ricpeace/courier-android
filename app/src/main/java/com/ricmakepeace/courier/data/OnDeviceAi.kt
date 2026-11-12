@@ -50,8 +50,11 @@ sealed interface AiDownload {
     data class Failed(val reason: String) : AiDownload
 }
 
-/** Gemini Nano via ML Kit GenAI. Downloads the model only through [download], i.e. when the user asks. */
-private class MlKitAiEngine : AiEngine {
+/**
+ * Gemini Nano via ML Kit GenAI. Downloads the model only through [download], i.e. when the user asks.
+ * Internal (not private) so the on-device eval in androidTest can run the real model.
+ */
+internal class MlKitAiEngine : AiEngine {
     private val model: GenerativeModel by lazy { Generation.getClient() }
 
     override suspend fun checkStatus(): Int = model.checkStatus()
@@ -305,12 +308,29 @@ internal object AiPrompts {
     private val SPACES = Regex("\\s+")
     private val NON_WORD = Regex("[^\\p{L}\\p{N}]+")
     private val NO_ANSWER = setOf("", "null", "none", "unknown", "n/a", "na", "-")
-    /** Words a shortened update may use even if the carrier didn't ("Your item has arrived" → "Parcel has arrived"). */
-    private val SMALL_WORDS = setOf("parcel", "package", "item", "is", "at", "the", "a", "an", "in", "to", "on", "for", "of", "and", "with", "has", "been", "was")
+    /**
+     * Words a shortened text may use even if the source didn't ("Your item has arrived" → "Parcel has arrived").
+     * Never a status, time or date word ("delivered", "out", "today"): those could change what the update says.
+     */
+    private val SMALL_WORDS = setOf(
+        "parcel", "package", "item", "order", "is", "at", "the", "a", "an", "in", "to", "on", "for", "of", "and",
+        "with", "by", "from", "has", "been", "was",
+    )
     private val NEGATIONS = setOf(
         "not", "no", "unable", "cannot", "cant", "couldnt", "didnt", "wasnt", "isnt", "wont", "never",
         "failed", "missed", "unsuccessful", "attempted", "delayed", "held", "returned", "refused",
     )
+    /**
+     * The [NEGATIONS] that only say something didn't happen, so one may stand in for another
+     * ("unable to deliver" → "not delivered"). Ones that name a status ("returned", "held") may not.
+     */
+    private val PLAIN_NEGATIONS = setOf(
+        "not", "no", "unable", "cannot", "cant", "couldnt", "didnt", "wasnt", "isnt", "wont", "never", "failed", "unsuccessful",
+    )
+    private val POSSESSIVE = Regex("['’]s\\b")
+    /** Text just before a number that says it is an order, invoice or phone number, not a tracking number. */
+    private val REFERENCE_LABEL = Regex("(?:^|[^\\p{L}])(?:order(?: no| number| id)?|invoice(?: no| number)?|tel|phone)$")
+    private const val LABEL_LOOKBACK = 24
 
     /** Looks like a dispatch email or text rather than a bare number: worth asking the model about. */
     fun looksLikeMessage(text: String): Boolean = text.trim().length > 25 && text.trim().any { it.isWhitespace() }
@@ -339,8 +359,7 @@ internal object AiPrompts {
     /** Carriers named in the text plus those the number format suggests, so the prompt stays short. */
     private fun carrierHints(text: String, carriers: List<Carrier>): List<Carrier> {
         if (carriers.isEmpty()) return emptyList()
-        val lower = text.lowercase()
-        val named = carriers.filter { c -> (listOf(c.name) + c.otherNames).any { it.length >= 3 && lower.contains(it.lowercase()) } }
+        val named = carriers.filter { CarrierDetector.isNamedIn(text, it) }
         val guessed = CarrierDetector.extractFromText(text, carriers)?.let { CarrierDetector.guess(it.trackingNumber, carriers) }.orEmpty()
         return (named + guessed).distinctBy { it.code }.take(MAX_HINT_CARRIERS)
     }
@@ -348,7 +367,8 @@ internal object AiPrompts {
     /**
      * Checks the model's JSON against the source text: a tracking number or postcode must really
      * appear in it (no invented ones), and the carrier must be one Parcel supports (by code or name).
-     * Returns null if nothing usable is left.
+     * A tracking number must also be a whole number in the text, not an order or phone number
+     * (see [isTrackingNumberIn]). Returns null if nothing usable is left.
      */
     fun parseExtraction(answer: String, source: String, carriers: List<Carrier>): ExtractedDelivery? {
         val json = jsonObjectIn(answer) ?: return null
@@ -356,7 +376,7 @@ internal object AiPrompts {
 
         val tracking = json.field("trackingNumber")
             ?.let { compact(it) }
-            ?.takeIf { it.length in 6..40 && it.any(Char::isDigit) && compactSource.contains(it) }
+            ?.takeIf { it.length in 6..40 && it.any(Char::isDigit) && isTrackingNumberIn(it, source) }
         val carrier = json.field("carrierCode")?.let { matchCarrier(it, carriers) }
         val description = json.field("description")
             ?.replace(SPACES, " ")
@@ -368,6 +388,30 @@ internal object AiPrompts {
 
         if (tracking == null && carrier == null && description == null && postcode == null) return null
         return ExtractedDelivery(tracking, carrier, description, postcode)
+    }
+
+    /**
+     * True when [number] (compacted) is written in [source] as a whole number: spaces, dashes, dots or
+     * slashes may split it, but it may not start or end inside a word ("12345678" isn't in "AB12345678").
+     * A number in a known carrier format with letters (AB123456789GB, 1Z…) is then accepted. Any
+     * other must appear at least once without an order, invoice or phone label just before it, and
+     * must not be just a piece of the longer number the rule-based detector finds in the text.
+     */
+    private fun isTrackingNumberIn(number: String, source: String): Boolean {
+        val pattern = number.toCharArray().joinToString("[\\s\\-./]{0,2}") { Regex.escape(it.toString()) }
+        val places = Regex("(?<![\\p{L}\\p{N}])$pattern(?![\\p{L}\\p{N}])", RegexOption.IGNORE_CASE).findAll(source).toList()
+        if (places.isEmpty()) return false
+        if (number.any(Char::isLetter) && CarrierDetector.guess(number).isNotEmpty()) return true
+        if (places.all { labelledAsReference(source, it.range.first) }) return false
+        val found = CarrierDetector.extractFromText(source)?.trackingNumber
+        return found == null || found == number || !found.contains(number)
+    }
+
+    private fun labelledAsReference(source: String, start: Int): Boolean {
+        val before = source.substring((start - LABEL_LOOKBACK).coerceAtLeast(0), start)
+            .lowercase()
+            .trimEnd { it.isWhitespace() || it in "#:.-" }
+        return REFERENCE_LABEL.containsMatchIn(before)
     }
 
     private fun matchCarrier(value: String, carriers: List<Carrier>): String? {
@@ -403,9 +447,10 @@ internal object AiPrompts {
 
     /**
      * The model's shorter text, checked: one line, really shorter, within the word limit, and made
-     * only of words from [source] (plus a few small ones), so it can't invent a status or a place.
-     * If [source] says something didn't happen ("not", "failed", "missed"), the answer must too.
-     * Null when it fails any check.
+     * only of words from [source] (plus a few small ones, and singular or plural forms of its words),
+     * so it can't invent a status or a place. If an update says something didn't happen ("not",
+     * "failed", "missed"), the answer must too; a plain negation may be reworded ("unable" → "not").
+     * Product names skip that rule: "No Oil" in a title isn't news to keep. Null when it fails any check.
      */
     fun parseShortening(kind: ShortKind, answer: String, source: String): String? {
         val line = stripFences(answer).lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: return null
@@ -421,14 +466,23 @@ internal object AiPrompts {
 
         val sourceWords = words(source)
         val shortWords = words(short)
-        if (shortWords.isEmpty() || shortWords.any { it !in sourceWords && it !in SMALL_WORDS }) return null
-        if (sourceWords.any { it in NEGATIONS } && shortWords.none { it in NEGATIONS }) return null
+        val negative = kind == ShortKind.UPDATE && sourceWords.any { it in NEGATIONS }
+        fun allowed(w: String) = w in SMALL_WORDS || inWords(w, sourceWords) || (negative && w in PLAIN_NEGATIONS)
+        if (shortWords.isEmpty() || !shortWords.all(::allowed)) return null
+        if (negative && shortWords.none { it in NEGATIONS }) return null
         return short.replaceFirstChar { it.uppercaseChar() }
     }
 
-    /** Lower-case words, apostrophes dropped ("we'll" → "well"), split at anything else. */
+    /** [w] is one of [words], or its singular or plural ("parcels" for "parcel" and back). */
+    private fun inWords(w: String, words: Set<String>): Boolean =
+        w in words || "${w}s" in words || (w.length > 3 && w.endsWith('s') && w.dropLast(1) in words)
+
+    /**
+     * Lower-case words, split at anything but letters and digits. A possessive or "is" ending is
+     * dropped first ("parcel's" → "parcel"), then other apostrophes ("we'll" → "well").
+     */
     private fun words(s: String): Set<String> =
-        s.lowercase().replace("'", "").replace("’", "").split(NON_WORD).filter { it.isNotEmpty() }.toSet()
+        s.lowercase().replace(POSSESSIVE, "").replace("'", "").replace("’", "").split(NON_WORD).filter { it.isNotEmpty() }.toSet()
 
     fun hubLocation(raw: String, adjacent: List<String>): String = buildString {
         appendLine("A parcel carrier logged this scan location: \"${raw.take(MAX_PLACE)}\".")

@@ -61,14 +61,16 @@ object CarrierDetector {
     private val WORD = Regex("[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*")
     private val HINTS = listOf("track", "consignment", "parcel", "shipment", "barcode")
     private val LONE_TOKEN = Regex("^[A-Z0-9]{8,40}$")
-    private class Candidate(val number: String, val position: Int, val score: Int)
+    private const val MAX_GROUPS = 6
+    private class Candidate(val number: String, val position: Int, val groups: Int, val score: Int)
 
     /**
      * Finds a tracking number in shared or copied text, such as a dispatch email, a text message
      * or a tracking link. Numbers in a format with letters (AB123456789GB, 1Z…, TBA…) beat
      * digits-only ones, which are easily order or phone numbers; a number just after a word like
-     * "tracking" gets a boost; ties go to the first. Groups split by spaces ("AB 1234 5678 9GB")
-     * are joined. If no known format turns up, text that is just one code (letters and digits,
+     * "tracking" gets a boost; ties go to the first, then to the one joining the fewest groups, so
+     * a number isn't stretched into the words or digits after it. Groups split by spaces
+     * ("AB 1234 5678 9GB", or UPS's six "1Z 999 AA1 01 2345 6784") are joined. If no known format turns up, text that is just one code (letters and digits,
      * maybe dashes, 8–40 long, no spaces) is taken as the number with no carrier.
      *
      * The carrier is one Parcel supports when [carriers] is known, preferring one named in the text.
@@ -78,7 +80,7 @@ object CarrierDetector {
         val words = WORD.findAll(sample).map { it.value.replace("-", "").uppercase() }.toList()
         val candidates = ArrayList<Candidate>()
         for (i in words.indices) {
-            for (n in 1..5) {
+            for (n in 1..MAX_GROUPS) {
                 if (i + n > words.size) break
                 val group = words.subList(i, i + n)
                 if (n > 1 && group.any { it.length > 6 }) break
@@ -90,10 +92,12 @@ object CarrierDetector {
                 // Joined digit groups are often phone numbers; only trust long ones.
                 if (n > 1 && !strong && number.length < 14) continue
                 val hinted = words.subList((i - 3).coerceAtLeast(0), i).any { w -> HINTS.any { w.lowercase().contains(it) } }
-                candidates += Candidate(number, i, (if (strong) 2 else 0) + (if (hinted) 1 else 0))
+                candidates += Candidate(number, i, n, (if (strong) 2 else 0) + (if (hinted) 1 else 0))
             }
         }
-        val best = candidates.maxWithOrNull(compareBy<Candidate> { it.score }.thenByDescending { it.position })
+        val best = candidates.maxWithOrNull(
+            compareBy<Candidate> { it.score }.thenByDescending { it.position }.thenByDescending { it.groups },
+        )
         if (best != null) return TrackingMatch(best.number, carrierFor(best.number, sample, carriers))
 
         val lone = sample.trim().replace("-", "").uppercase()
@@ -104,8 +108,29 @@ object CarrierDetector {
         val codes = guess(number)
         if (carriers.isEmpty()) return codes.firstOrNull()
         val supported = guess(number, carriers)
-        val lower = text.lowercase()
-        val named = supported.firstOrNull { c -> (listOf(c.name) + c.otherNames).any { it.length >= 3 && lower.contains(it.lowercase()) } }
+        val named = supported.firstOrNull { isNamedIn(text, it) }
         return (named ?: supported.firstOrNull())?.code
+    }
+
+    /** True when [text] names [carrier] (by name or another name) as a whole word or words. */
+    fun isNamedIn(text: String, carrier: Carrier): Boolean =
+        (listOf(carrier.name) + carrier.otherNames).any { mentions(text, it) }
+
+    /**
+     * True when [name] (3 or more letters) is in [text] as whole words, ignoring case: "UPS" is in
+     * "sent with UPS" and "ups.com" but not in "upset" or "groups".
+     */
+    fun mentions(text: String, name: String): Boolean {
+        val n = name.trim()
+        if (n.length < 3) return false
+        var i = text.indexOf(n, ignoreCase = true)
+        while (i >= 0) {
+            val end = i + n.length
+            val startsWord = i == 0 || !text[i - 1].isLetterOrDigit()
+            val endsWord = end == text.length || !text[end].isLetterOrDigit()
+            if (startsWord && endsWord) return true
+            i = text.indexOf(n, i + 1, ignoreCase = true)
+        }
+        return false
     }
 }

@@ -287,6 +287,40 @@ class OnDeviceAiTest {
         assertEquals(ExtractedDelivery(null, null, "Headphones", null), r)
     }
 
+    @Test fun extractionRejectsTheOrderNumber() {
+        // "1234-5678" is the order number, and "1234 5678" is also just a piece of AB 1234 5678 9GB.
+        val r = AiPrompts.parseExtraction("""{"trackingNumber": "1234-5678", "description": "Headphones"}""", dispatchEmail, carriers)
+        assertEquals(ExtractedDelivery(null, null, "Headphones", null), r)
+    }
+
+    @Test fun extractionRejectsLabelledReferenceNumbers() {
+        val email = "Order no. 88812345678. Invoice 55512345678. Questions? Tel: 0800 123 4567. Your DPD parcel 15976599678709 is on its way."
+        for (wrong in listOf("88812345678", "55512345678", "08001234567")) {
+            assertNull(wrong, AiPrompts.parseExtraction("{\"trackingNumber\": \"$wrong\"}", email, carriers))
+        }
+        assertEquals("15976599678709", AiPrompts.parseExtraction("{\"trackingNumber\": \"15976599678709\"}", email, carriers)?.trackingNumber)
+        // A number in a carrier's own format is kept even straight after "order".
+        val amazon = "Your order TBA303030303030 has shipped"
+        assertEquals("TBA303030303030", AiPrompts.parseExtraction("{\"trackingNumber\": \"TBA303030303030\"}", amazon, carriers)?.trackingNumber)
+    }
+
+    @Test fun extractionNeedsAWholeNumberNotOneRunAcrossWords() {
+        // In the text as letters and digits only, but it starts inside "SN12345678".
+        assertNull(AiPrompts.parseExtraction("{\"trackingNumber\": \"12345678\"}", "Box SN12345678 is ready to collect", carriers))
+        // Spread over "12, 3456 7890": a comma isn't how a number is split.
+        assertNull(AiPrompts.parseExtraction("{\"trackingNumber\": \"1234567890\"}", "Deliver to Unit 12, 3456 7890 Park Road", carriers))
+        // Spaces, dashes and dots are.
+        assertEquals("1Z999AA10123456784", AiPrompts.parseExtraction("{\"trackingNumber\": \"1Z999AA10123456784\"}", "UPS: 1Z 999 AA1 01 2345 6784.", carriers)?.trackingNumber)
+    }
+
+    @Test fun extractionHintsSkipCarrierNamesInsideWords() {
+        val text = "Sorry if you were upset: our groups hub is busy. Royal Mail parcel AB123456789GB is on its way."
+        val p = AiPrompts.extraction(text, carriers)
+        assertTrue(p.contains("rm = Royal Mail"))
+        assertFalse(p.contains("ups = UPS"))
+        assertTrue(AiPrompts.extraction("Shipped with UPS: 1Z999AA10123456784", carriers).contains("ups = UPS"))
+    }
+
     @Test fun extractionTreatsPlaceholdersAsMissing() {
         assertNull(
             AiPrompts.parseExtraction(
@@ -339,6 +373,35 @@ class OnDeviceAiTest {
         val missed = "We were not able to deliver your parcel today and will try again tomorrow"
         assertNull(AiPrompts.parseShortening(ShortKind.UPDATE, "Parcel will deliver today", missed))
         assertEquals("Not able to deliver today", AiPrompts.parseShortening(ShortKind.UPDATE, "Not able to deliver today", missed))
+    }
+
+    @Test fun shorteningMatchesPossessivesAndPlurals() {
+        assertEquals(
+            "Parcel arrived at Bristol depot",
+            AiPrompts.parseShortening(ShortKind.UPDATE, "Parcel arrived at Bristol depot", "Your parcel's arrived at Bristol depot"),
+        )
+        assertEquals(
+            "Items dispatched from Leeds",
+            AiPrompts.parseShortening(ShortKind.UPDATE, "Items dispatched from Leeds", "Your item was dispatched from our Leeds hub today"),
+        )
+        // Status and date words are never free: they could change what the update says.
+        assertNull(AiPrompts.parseShortening(ShortKind.UPDATE, "Parcel delivered today", "Your parcel is at the depot in Leeds"))
+        assertNull(AiPrompts.parseShortening(ShortKind.UPDATE, "Parcel out for delivery", "Your parcel is at the depot in Leeds"))
+    }
+
+    @Test fun shorteningMayRewordAPlainNegation() {
+        val noAnswer = "We were unable to deliver your parcel as there was no answer"
+        // "unable" in the update, "failed" in the answer.
+        assertEquals("Failed to deliver parcel", AiPrompts.parseShortening(ShortKind.UPDATE, "Failed to deliver parcel", noAnswer))
+        // A negation that names a different status can't be swapped in.
+        assertNull(AiPrompts.parseShortening(ShortKind.UPDATE, "Parcel returned", "Your parcel could not be delivered today"))
+        // Dropping the negation is still refused.
+        assertNull(AiPrompts.parseShortening(ShortKind.UPDATE, "Deliver your parcel", noAnswer))
+    }
+
+    @Test fun productNamesNeedNotKeepANegation() {
+        val fryer = "Ninja Air Fryer MAX PRO, 6.2L, Uses No Oil, Large Family Size, Digital, Black, AF180UK"
+        assertEquals("Ninja Air Fryer", AiPrompts.parseShortening(ShortKind.NAME, "Ninja Air Fryer", fryer))
     }
 
     @Test fun hubLocationParsing() {

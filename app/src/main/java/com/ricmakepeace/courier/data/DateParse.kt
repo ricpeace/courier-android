@@ -8,23 +8,28 @@ import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import java.time.format.ResolverStyle
 import java.util.Locale
 
-/** Parcel passes carrier dates through as strings, so accept the common shapes. */
+/**
+ * Parcel passes carrier dates through as strings, so accept the common shapes. Dates are read
+ * strictly: one that doesn't exist ("2027-02-29") is unreadable rather than moved to another day.
+ */
 object DateParse {
     data class Parsed(val dateTime: LocalDateTime, val hasTime: Boolean)
 
     private val withTime = listOf(
-        "yyyy-MM-dd HH:mm:ss",
-        "yyyy-MM-dd'T'HH:mm:ss",
-        "yyyy-MM-dd HH:mm",
-        "yyyy-MM-dd'T'HH:mm",
-        "dd.MM.yyyy HH:mm:ss",
-        "dd.MM.yyyy HH:mm",
-    ).map { DateTimeFormatter.ofPattern(it, Locale.US) }
+        "uuuu-MM-dd HH:mm:ss",
+        "uuuu-MM-dd'T'HH:mm:ss",
+        "uuuu-MM-dd HH:mm",
+        "uuuu-MM-dd'T'HH:mm",
+        "dd.MM.uuuu HH:mm:ss",
+        "dd.MM.uuuu HH:mm",
+    ).map(::strict)
 
-    private val dateOnly = listOf("yyyy-MM-dd", "dd.MM.yyyy")
-        .map { DateTimeFormatter.ofPattern(it, Locale.US) }
+    private val dateOnly = listOf("uuuu-MM-dd", "dd.MM.uuuu").map(::strict)
+
+    private fun strict(pattern: String) = DateTimeFormatter.ofPattern(pattern, Locale.US).withResolverStyle(ResolverStyle.STRICT)
 
     fun parse(raw: String?): Parsed? {
         val s = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null

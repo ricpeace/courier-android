@@ -6,6 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDateTime
+import java.util.TimeZone
 
 class ParsingTest {
 
@@ -66,6 +67,76 @@ class ParsingTest {
     @Test
     fun epochSecondsAndMillisAgree() {
         assertEquals(DateParse.fromEpoch(1_794_000_000L), DateParse.fromEpoch(1_794_000_000_000L))
+    }
+
+    /** Runs [block] with the JVM's default time zone set to [zone], then puts the old one back. */
+    private fun <T> inZone(zone: String, block: () -> T): T {
+        val saved = TimeZone.getDefault()
+        TimeZone.setDefault(TimeZone.getTimeZone(zone))
+        try {
+            return block()
+        } finally {
+            TimeZone.setDefault(saved)
+        }
+    }
+
+    private val london = "Europe/London" // +01:00 (BST) in summer, +00:00 in winter
+    private val newYork = "America/New_York" // -05:00 (EST) in winter
+
+    @Test
+    fun parseConvertsOffsetsToLocalTime() {
+        inZone(london) {
+            // Summer: a BST time is already London time; an EST one is 6 hours behind.
+            assertEquals(DateParse.Parsed(LocalDateTime.of(2026, 6, 15, 9, 0), true), DateParse.parse("2026-06-15T09:00:00+01:00"))
+            assertEquals(DateParse.Parsed(LocalDateTime.of(2026, 6, 15, 15, 0), true), DateParse.parse("2026-06-15T09:00:00-05:00"))
+            // Winter: 23:59:59 in New York on New Year's Eve is already next year in London.
+            assertEquals(DateParse.Parsed(LocalDateTime.of(2027, 1, 1, 4, 59, 59), true), DateParse.parse("2026-12-31T23:59:59-05:00"))
+            // A London midnight reached through an offset is still a time someone gave.
+            assertEquals(DateParse.Parsed(LocalDateTime.of(2026, 6, 15, 0, 0), true), DateParse.parse("2026-06-14T23:00:00Z"))
+        }
+        inZone(newYork) {
+            assertEquals(DateParse.Parsed(LocalDateTime.of(2026, 12, 31, 18, 59, 59), true), DateParse.parse("2026-12-31T23:59:59Z"))
+            assertEquals(DateParse.Parsed(LocalDateTime.of(2028, 2, 28, 19, 30), true), DateParse.parse("2028-02-29T00:30:00Z"))
+        }
+    }
+
+    @Test
+    fun parseWithoutOffsetIgnoresTheTimeZone() {
+        for (zone in listOf(london, newYork)) inZone(zone) {
+            assertEquals(DateParse.Parsed(LocalDateTime.of(2026, 12, 31, 23, 59, 59), true), DateParse.parse("2026-12-31 23:59:59"))
+            assertEquals(DateParse.Parsed(LocalDateTime.of(2028, 2, 29, 0, 0), false), DateParse.parse("2028-02-29"))
+            assertEquals(DateParse.Parsed(LocalDateTime.of(2028, 2, 29, 0, 0), false), DateParse.parse("29.02.2028"))
+        }
+    }
+
+    @Test
+    fun datesThatDontExistAreUnreadable() {
+        assertNull(DateParse.parse("2027-02-29")) // not a leap year
+        assertNull(DateParse.parse("2026-02-31"))
+        assertNull(DateParse.parse("31.04.2026 10:00"))
+        assertNull(DateParse.parse("2026-13-01"))
+        assertNull(DateParse.parse("2026-12-31 24:00:00"))
+        assertNull(DateParse.parse("2027-02-29T10:00:00+01:00"))
+    }
+
+    @Test
+    fun epochUsesLocalTimeExceptForUtcMidnight() {
+        val newYearsEveUtc = 1_798_761_599L // 2026-12-31T23:59:59Z
+        inZone(london) {
+            assertEquals(DateParse.Parsed(LocalDateTime.of(2026, 12, 31, 23, 59, 59), true), DateParse.fromEpoch(newYearsEveUtc))
+            // 08:00 UTC in June is 09:00 BST.
+            assertEquals(DateParse.Parsed(LocalDateTime.of(2026, 6, 15, 9, 0), true), DateParse.fromEpoch(1_781_510_400L))
+            // 23:00 UTC is London midnight in summer: a date-only estimate sent as local midnight.
+            assertEquals(DateParse.Parsed(LocalDateTime.of(2026, 6, 15, 0, 0), false), DateParse.fromEpoch(1_781_478_000L))
+        }
+        inZone(newYork) {
+            assertEquals(DateParse.Parsed(LocalDateTime.of(2026, 12, 31, 18, 59, 59), true), DateParse.fromEpoch(newYearsEveUtc))
+            // 04:59:59 UTC on 1 January is still New Year's Eve in New York.
+            assertEquals(DateParse.Parsed(LocalDateTime.of(2026, 12, 31, 23, 59, 59), true), DateParse.fromEpoch(1_798_779_599L))
+            // UTC midnight keeps its own date in any zone, so a leap day stays 29 February.
+            assertEquals(DateParse.Parsed(LocalDateTime.of(2028, 2, 29, 0, 0), false), DateParse.fromEpoch(1_835_395_200L))
+            assertEquals(DateParse.fromEpoch(1_835_395_200L), DateParse.fromEpoch(1_835_395_200_000L))
+        }
     }
 
     @Test
