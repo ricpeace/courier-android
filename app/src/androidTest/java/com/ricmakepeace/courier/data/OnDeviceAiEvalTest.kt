@@ -388,11 +388,11 @@ class OnDeviceAiEvalTest {
 
             add("## 3. Hub normalisation: ${hubs.count { it.pass }}/${hubs.size} pass")
             add("")
-            add("| Scan location | Nearby | Answer | Town | Country | ms | Pass |")
-            add("|---|---|---|---|---|---:|---|")
+            add("| Scan location | Nearby | Model said | Accepted | Town | Country | ms | Pass |")
+            add("|---|---|---|---|---|---|---:|---|")
             for (r in hubs) {
                 add(
-                    "| ${r.case.raw} | ${cell(r.case.adjacent.joinToString().ifEmpty { null })} | ${cell(r.place)} " +
+                    "| ${r.case.raw} | ${cell(r.case.adjacent.joinToString().ifEmpty { null })} | ${cell(r.answer.text?.trim())} | ${cell(r.place)} " +
                         "| ${mark(r.townOk)} | ${mark(r.countryOk)} | ${r.answer.ms} | ${pass(r.pass)}${r.answer.error?.let { " (${cell(it)})" } ?: ""} |",
                 )
             }
