@@ -20,7 +20,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
@@ -69,13 +69,12 @@ internal class MlKitAiEngine : AiEngine {
 
     override fun download(): Flow<AiDownload> = flow {
         emitAll(
-            model.download().mapNotNull { s ->
+            model.download().map { s ->
                 when (s) {
                     is DownloadStatus.DownloadStarted -> AiDownload.Started(s.bytesToDownload)
                     is DownloadStatus.DownloadProgress -> AiDownload.Progress(s.totalBytesDownloaded)
                     is DownloadStatus.DownloadCompleted -> AiDownload.Done
                     is DownloadStatus.DownloadFailed -> AiDownload.Failed(s.e.message ?: "error ${s.e.errorCode}")
-                    else -> null
                 }
             },
         )
@@ -316,7 +315,8 @@ internal object AiPrompts {
         "parcel", "package", "item", "order", "is", "at", "the", "a", "an", "in", "to", "on", "for", "of", "and",
         "with", "by", "from", "has", "been", "was",
     )
-    private val NEGATIONS = setOf(
+    /** Words that say something didn't happen. Internal for the on-device eval's scorecard. */
+    internal val NEGATIONS = setOf(
         "not", "no", "unable", "cannot", "cant", "couldnt", "didnt", "wasnt", "isnt", "wont", "never",
         "failed", "missed", "unsuccessful", "attempted", "delayed", "held", "returned", "refused",
     )
