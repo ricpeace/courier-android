@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Inventory2
@@ -20,7 +21,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeTopAppBar
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -29,11 +30,15 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -57,12 +62,16 @@ fun DeliveryListScreen(
         // Soonest first; deliveries without a date keep Parcel's order at the end.
         open.sortedBy { Dates.daysUntil(it) ?: Long.MAX_VALUE } to done
     }
-    val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    // As on the detail screen, the title is a heading at the top of the list, level with a parcel's
+    // name there; the bar shows it only once that heading has scrolled away.
+    val listState = rememberLazyListState()
+    val headingGone by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 } }
+    val scroll = TopAppBarDefaults.pinnedScrollBehavior()
 
     Scaffold(
         topBar = {
-            LargeTopAppBar(
-                title = { Text("Deliveries", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            TopAppBar(
+                title = { if (headingGone) Text("Deliveries", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 actions = {
                     IconButton(onClick = onSettings) { Icon(Icons.Rounded.Settings, "Settings") }
                 },
@@ -81,12 +90,20 @@ fun DeliveryListScreen(
             modifier = Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()),
         ) {
             LazyColumn(
-                // The bar's scroll connection goes here, inside the pull-to-refresh box, so dragging
-                // down re-expands a collapsed title before it can start a refresh.
+                state = listState,
+                // The bar's scroll connection (it tints the bar once the list scrolls under it) goes
+                // here, inside the pull-to-refresh box, so the two don't compete for the same drag.
                 modifier = Modifier.fillMaxSize().nestedScroll(scroll.nestedScrollConnection),
                 // Room at the end so the FAB never covers the last delivery.
                 contentPadding = PaddingValues(bottom = padding.calculateBottomPadding() + 88.dp),
             ) {
+                item(key = "title") {
+                    Text(
+                        "Deliveries",
+                        style = MaterialTheme.typography.headlineSmall,
+                        modifier = Modifier.padding(horizontal = 16.dp).semantics { heading() },
+                    )
+                }
                 if (state.hasKey) {
                     // In the list, not the bar: the bar's heights are fixed and would clip a second line at large text sizes.
                     item(key = "updated") {
