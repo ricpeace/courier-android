@@ -22,8 +22,8 @@ official API (Premium). Same account as Parcel on your Mac and iPhone, so everyt
 - Choose how often to check (15 min to daily at a set time), with an optional smart mode that
   switches to every 15 minutes while a delivery is out for delivery or due within 3 hours
 - Optional on-device AI (Settings, off by default): on phones with Gemini Nano, it fills in the
-  description and postcode from a shared dispatch email, explains a delivery's latest status in
-  plain English, and places depot names the map can't find. Nothing leaves the phone, and on
+  description and postcode from a shared dispatch email, shortens long delivery names and updates
+  that would otherwise be cut off, and places depot names the map can't find. Nothing leaves the phone, and on
   phones without it the app behaves exactly the same
 
 Editing, renaming and deleting aren't in Parcel's API: use the Mac app or web.parcelapp.net.

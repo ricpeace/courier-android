@@ -103,8 +103,8 @@ fun DeliveryListScreen(
                     !state.cacheLoaded -> Unit
                     state.visibleDeliveries.isEmpty() -> item(key = "empty") { EmptyState(state.lastUpdated == 0L) }
                     else -> {
-                        deliverySection("Active", active, onOpen)
-                        deliverySection("Delivered", delivered, onOpen)
+                        deliverySection("Active", active, state.shortTexts, onOpen)
+                        deliverySection("Delivered", delivered, state.shortTexts, onOpen)
                     }
                 }
             }
@@ -115,6 +115,7 @@ fun DeliveryListScreen(
 private fun LazyListScope.deliverySection(
     title: String,
     items: List<Delivery>,
+    shortTexts: Map<String, String>,
     onOpen: (Delivery) -> Unit,
 ) {
     if (items.isEmpty()) return
@@ -131,24 +132,24 @@ private fun LazyListScope.deliverySection(
     }
     itemsIndexed(items, key = { i, _ -> keys[i] }) { i, d ->
         GroupCard(index = i, count = items.size) {
-            DeliveryRow(d, onClick = { onOpen(d) })
+            DeliveryRow(d, shortTexts, onClick = { onOpen(d) })
         }
     }
 }
 
-/** As in Parcel: name, then the latest update, then when it's due (or arrived), if known. */
+/**
+ * As in Parcel: name, then the latest update, then when it's due (or arrived), if known. A name or
+ * update that won't fit shows its AI-shortened version, if there is one ([shortTexts]).
+ */
 @Composable
-private fun DeliveryRow(d: Delivery, onClick: () -> Unit) {
+private fun DeliveryRow(d: Delivery, shortTexts: Map<String, String>, onClick: () -> Unit) {
     val days = Dates.daysUntil(d)?.takeIf { it >= 0 }
     ListItem(
-        headlineContent = { Text(d.description, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        headlineContent = { FittingText(d.description, shortTexts[d.description]) },
         supportingContent = {
             Column {
-                Text(
-                    d.latestEvent?.text?.takeIf { it.isNotBlank() } ?: d.status.label,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                val update = d.latestEvent?.text?.takeIf { it.isNotBlank() } ?: d.status.label
+                FittingText(update, shortTexts[update], maxLines = 2)
                 deliveryWhen(d)?.let {
                     Text(
                         it,

@@ -16,6 +16,7 @@ import com.ricmakepeace.courier.data.NotificationSettings
 import com.ricmakepeace.courier.data.OnDeviceAi
 import com.ricmakepeace.courier.data.RefreshResult
 import com.ricmakepeace.courier.data.RefreshSettings
+import com.ricmakepeace.courier.data.ShortTexts
 import com.ricmakepeace.courier.data.TrackingMatch
 import com.ricmakepeace.courier.work.Notifier
 import com.ricmakepeace.courier.work.RefreshWorker
@@ -25,9 +26,13 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.io.File
 
 /** Bytes downloaded so far and in all ([totalBytes] is 0 when AICore doesn't say). */
 data class AiDownloadProgress(val bytesDownloaded: Long = 0, val totalBytes: Long = 0)
@@ -66,6 +71,11 @@ data class UiState(
     val aiDownloadable: Boolean = false,
     /** The download the user started, while it runs; null otherwise. */
     val aiDownload: AiDownloadProgress? = null,
+    /**
+     * Shorter versions of long delivery names and updates (original → short), for where the full
+     * text won't fit. Empty while the on-device AI is switched off.
+     */
+    val shortTexts: Map<String, String> = emptyMap(),
 ) {
     /** What the screens show: any demo deliveries, then Parcel's. Worked out once per state. */
     val visibleDeliveries: List<Delivery> = if (demoDeliveries.isEmpty()) deliveries else demoDeliveries + deliveries
@@ -107,6 +117,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val aiSuggestion = _aiSuggestion.asStateFlow()
     private var aiJob: Job? = null
 
+    private val shortTexts = ShortTexts(File(app.filesDir, ShortTexts.FILE_NAME), ai::shorten)
+
     init {
         viewModelScope.launch {
             val cached = repo.cachedDeliveries()
@@ -119,6 +131,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         loadCarriers(force = false)
         syncBackgroundWork()
         checkAi()
+        watchShortTexts()
+    }
+
+    /**
+     * Keeps [UiState.shortTexts] up to date: shows what's already known as soon as the AI is
+     * switched on, and once it's ready asks it about long names and updates it hasn't seen.
+     * A new list (or the AI switching off) cancels a run in progress; finished answers are kept.
+     */
+    private fun watchShortTexts() {
+        viewModelScope.launch {
+            _state
+                .map { s -> Triple(s.aiEnabled, s.aiAvailable, if (s.aiAvailable) ShortTexts.wanted(s.visibleDeliveries) else emptyList()) }
+                .distinctUntilChanged()
+                .collectLatest { (enabled, available, wanted) ->
+                    if (!enabled) {
+                        _state.update { it.copy(shortTexts = emptyMap()) }
+                        return@collectLatest
+                    }
+                    val known = shortTexts.known()
+                    _state.update { it.copy(shortTexts = known) }
+                    if (available) shortTexts.fill(wanted) { all -> _state.update { it.copy(shortTexts = all) } }
+                }
+        }
     }
 
     private var refreshJob: Job? = null
@@ -300,10 +335,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         aiJob?.cancel()
         _aiSuggestion.value = null
     }
-
-    /** A plain-English summary of the latest tracking events; null if the AI is off, missing or failed. */
-    suspend fun explainStatus(delivery: Delivery, carrierName: String?): String? =
-        ai.explainTimeline(delivery, carrierName)
 
     fun setOnDeviceAi(enabled: Boolean) {
         repo.onDeviceAiEnabled = enabled

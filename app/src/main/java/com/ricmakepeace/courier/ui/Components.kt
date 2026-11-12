@@ -21,7 +21,16 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.heading
@@ -49,6 +58,40 @@ fun StatusIcon(status: DeliveryStatus, size: Dp = 40.dp) {
         contentAlignment = Alignment.Center,
     ) {
         Icon(status.icon, contentDescription = status.label, tint = Color.White, modifier = Modifier.size(size * 0.55f))
+    }
+}
+
+/**
+ * [text], or [short] in its place when [text] wouldn't fit in [maxLines] (and [short] is known).
+ * Both are laid out; only the one shown is placed. TalkBack always reads the full [text].
+ */
+@Composable
+internal fun FittingText(
+    text: String,
+    short: String?,
+    modifier: Modifier = Modifier,
+    style: TextStyle = LocalTextStyle.current,
+    color: Color = Color.Unspecified,
+    maxLines: Int = 1,
+) {
+    if (short == null || short == text) {
+        Text(text, modifier, color = color, style = style, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+        return
+    }
+    val measurer = rememberTextMeasurer()
+    Layout(
+        content = {
+            Text(text, color = color, style = style, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+            Text(short, color = color, style = style, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+        },
+        modifier = modifier.clearAndSetSemantics { this.text = AnnotatedString(text) },
+    ) { measurables, constraints ->
+        val fits = !measurer.measure(
+            text, style, maxLines = maxLines,
+            constraints = Constraints(maxWidth = constraints.maxWidth),
+        ).hasVisualOverflow
+        val shown = measurables[if (fits) 0 else 1].measure(constraints)
+        layout(shown.width, shown.height) { shown.place(0, 0) }
     }
 }
 

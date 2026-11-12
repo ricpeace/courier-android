@@ -35,16 +35,8 @@ class OnDeviceAiTest {
         Delivering to: 10 High Street, Bristol BS1 4DJ
     """.trimIndent()
 
-    private val delivery = Delivery(
-        carrierCode = "dpduk", description = "Headphones", status = DeliveryStatus.IN_TRANSIT,
-        trackingNumber = "15501234567890",
-        events = listOf(
-            DeliveryEvent("At hub", "2026-11-10 06:12", "LANGLEY HWDC", null),
-            DeliveryEvent("Collected", "2026-11-09 18:40", "Bristol", null),
-        ),
-        extraInformation = null, dateExpected = null, dateExpectedEnd = null,
-        timestampExpected = null, timestampExpectedEnd = null,
-    )
+    private val longName = "Finish Dishwasher Cleaner, Lemon, For a Deep Clean"
+    private val depotUpdate = "Your parcel is at the delivery depot and we'll let you know when it's out for delivery"
 
     /** A configurable stand-in for AICore that counts how often it is asked. */
     private class FakeEngine(
@@ -75,7 +67,7 @@ class OnDeviceAiTest {
 
     private suspend fun assertAllNull(ai: OnDeviceAi) {
         assertNull(ai.extractDeliveryDetails(dispatchEmail, carriers))
-        assertNull(ai.explainTimeline(delivery, "DPD UK"))
+        assertNull(ai.shorten(ShortKind.NAME, longName))
         assertNull(ai.normalizeHubLocation("LANGLEY HWDC", listOf("Bristol")))
     }
 
@@ -224,7 +216,7 @@ class OnDeviceAiTest {
 
     @Test fun callerCancellationIsPassedOn() = runBlocking {
         val ai = ai(FakeEngine(answer = { awaitCancellation() }))
-        val job = async { ai.explainTimeline(delivery, null) }
+        val job = async { ai.shorten(ShortKind.UPDATE, depotUpdate) }
         yield()
         delay(20)
         job.cancel()
@@ -243,7 +235,7 @@ class OnDeviceAiTest {
                 prompt.startsWith("Extract") -> """```json
                     {"trackingNumber": "AB123456789GB", "carrierCode": "rm", "description": "Sony headphones", "postcode": "BS1 4DJ"}
                     ```"""
-                prompt.startsWith("You explain") -> "Your parcel reached DPD's Langley hub this morning and should be out for delivery soon."
+                prompt.startsWith("Shorten") -> "Finish Dishwasher Cleaner"
                 else -> "Slough, United Kingdom"
             }
         })
@@ -253,10 +245,9 @@ class OnDeviceAiTest {
             ExtractedDelivery("AB123456789GB", "rm", "Sony headphones", "BS1 4DJ"),
             ai.extractDeliveryDetails(dispatchEmail, carriers),
         )
-        assertEquals(
-            "Your parcel reached DPD's Langley hub this morning and should be out for delivery soon.",
-            ai.explainTimeline(delivery, "DPD UK"),
-        )
+        assertEquals("Finish Dishwasher Cleaner", ai.shorten(ShortKind.NAME, longName))
+        // An answer that fails the checks means "no shorter version": the original comes back.
+        assertEquals(depotUpdate, ai.shorten(ShortKind.UPDATE, depotUpdate))
         assertEquals("Slough, United Kingdom", ai.normalizeHubLocation("LANGLEY HWDC", listOf("Bristol")))
         assertEquals(1, engine.statusCalls)
     }
@@ -317,16 +308,37 @@ class OnDeviceAiTest {
         assertNull(AiPrompts.parseExtraction("""{"description": "$long"}""", dispatchEmail, carriers))
     }
 
-    @Test fun explanationIsTidied() {
+    @Test fun shorteningKeepsTheSourcesWords() {
+        assertEquals("Finish Dishwasher Cleaner", AiPrompts.parseShortening(ShortKind.NAME, "Finish Dishwasher Cleaner", longName))
         assertEquals(
-            "It's at the Langley hub. Delivery is expected tomorrow.",
-            AiPrompts.parseExplanation("```\n- It's at the **Langley** hub.\n- Delivery is expected tomorrow.\n```"),
+            "Dr. Beckmann Washing Machine Cleaner",
+            AiPrompts.parseShortening(
+                ShortKind.NAME, "\"Dr. Beckmann Washing Machine Cleaner.\"",
+                "Dr. Beckmann Service-it Washing Machine Cleaner, Odour Remover, 250 g",
+            ),
         )
-        assertNull(AiPrompts.parseExplanation("   "))
-        assertNull(AiPrompts.parseExplanation("```\n```"))
-        val long = AiPrompts.parseExplanation("word ".repeat(200))!!
-        assertTrue(long.length <= 401)
-        assertTrue(long.endsWith("…"))
+        assertEquals("Parcel is at the delivery depot", AiPrompts.parseShortening(ShortKind.UPDATE, "parcel is at the delivery depot", depotUpdate))
+        assertEquals("Parcel is at the delivery depot", AiPrompts.parseShortening(ShortKind.UPDATE, "Update: Parcel is at the delivery depot\n", depotUpdate))
+        // Echoing the prompt's "source -> short" layout still gives the short part.
+        assertEquals("Finish Dishwasher Cleaner", AiPrompts.parseShortening(ShortKind.NAME, "$longName -> Finish Dishwasher Cleaner", longName))
+    }
+
+    @Test fun shorteningRejectsInventedOrUnhelpfulAnswers() {
+        // A word the source doesn't have (here the prompt's example) could be a made-up status or place.
+        assertNull(AiPrompts.parseShortening(ShortKind.UPDATE, "Parcel is at the delivery depot", "Your parcel has been delivered to your safe place"))
+        assertNull(AiPrompts.parseShortening(ShortKind.NAME, "Sony headphones", longName))
+        // Not shorter, too long, empty or a placeholder.
+        assertNull(AiPrompts.parseShortening(ShortKind.NAME, longName, longName))
+        assertNull(AiPrompts.parseShortening(ShortKind.UPDATE, depotUpdate.removePrefix("Your "), depotUpdate))
+        assertNull(AiPrompts.parseShortening(ShortKind.NAME, "", longName))
+        assertNull(AiPrompts.parseShortening(ShortKind.NAME, "N/A", longName))
+        assertNull(AiPrompts.parseShortening(ShortKind.NAME, "```\n```", longName))
+    }
+
+    @Test fun shorteningKeepsANegation() {
+        val missed = "We were not able to deliver your parcel today and will try again tomorrow"
+        assertNull(AiPrompts.parseShortening(ShortKind.UPDATE, "Parcel will deliver today", missed))
+        assertEquals("Not able to deliver today", AiPrompts.parseShortening(ShortKind.UPDATE, "Not able to deliver today", missed))
     }
 
     @Test fun hubLocationParsing() {
@@ -347,9 +359,8 @@ class OnDeviceAiTest {
         assertTrue(p.contains("rm = Royal Mail"))
         assertFalse(p.contains("ups = UPS")) // only carriers named in the text or matching the number
         assertTrue(p.endsWith(dispatchEmail))
-        val e = AiPrompts.explanation(delivery, "DPD UK")
-        assertTrue(e.contains("Carrier: DPD UK"))
-        assertTrue(e.contains("LANGLEY HWDC"))
+        assertTrue(AiPrompts.shortening(ShortKind.NAME, longName).endsWith("Title: $longName"))
+        assertTrue(AiPrompts.shortening(ShortKind.UPDATE, depotUpdate).endsWith("Update: $depotUpdate"))
         val h = AiPrompts.hubLocation("LANGLEY HWDC", listOf("Bristol", "LANGLEY HWDC", ""))
         assertTrue(h.contains("\"LANGLEY HWDC\""))
         assertTrue(h.contains("Bristol"))

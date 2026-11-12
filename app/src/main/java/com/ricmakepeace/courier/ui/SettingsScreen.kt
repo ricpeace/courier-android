@@ -181,7 +181,7 @@ fun SettingsScreen(
             GroupCard(index = 0, count = if (showDownload) 2 else 1) {
                 SwitchListRow(
                     headline = "Gemini Nano helpers",
-                    supporting = "Reads dispatch emails, explains statuses, places hard-to-find depots",
+                    supporting = "Reads dispatch emails, shortens long names and updates, places hard-to-find depots",
                     checked = aiEnabled,
                     onCheckedChange = onToggleAi,
                 )

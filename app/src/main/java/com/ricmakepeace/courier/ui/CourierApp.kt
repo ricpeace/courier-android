@@ -165,8 +165,7 @@ fun CourierApp(vm: MainViewModel) {
                         onNotificationsChange = { on -> vm.setMuted(id, muted = !on) },
                         onBack = { route = LIST },
                         onMessage = vm::showMessage,
-                        aiAvailable = state.aiAvailable,
-                        explainStatus = { vm.explainStatus(it, carrierNames[it.carrierCode]) },
+                        shortName = delivery?.let { state.shortTexts[it.description] },
                     )
                 }
                 else -> DeliveryListScreen(

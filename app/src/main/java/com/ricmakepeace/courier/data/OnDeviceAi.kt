@@ -209,11 +209,14 @@ class OnDeviceAi internal constructor(
         return AiPrompts.parseExtraction(answer, text, carriers)
     }
 
-    /** One or two plain-English sentences on where the parcel is and what the latest scans mean. */
-    suspend fun explainTimeline(delivery: Delivery, carrierName: String?): String? {
-        if (delivery.events.isEmpty()) return null
-        val answer = ask(AiPrompts.explanation(delivery, carrierName)) ?: return null
-        return AiPrompts.parseExplanation(answer)
+    /**
+     * A shorter [text] (a delivery name or tracking update) for where the full one won't fit.
+     * The same [text] when the model's answer failed the checks; null when the AI gave no answer.
+     */
+    suspend fun shorten(kind: ShortKind, text: String): String? {
+        if (text.isBlank()) return null
+        val answer = ask(AiPrompts.shortening(kind, text.trim().take(MAX_SHORTEN_CHARS))) ?: return null
+        return AiPrompts.parseShortening(kind, answer, text) ?: text
     }
 
     /** A carrier hub name ("LANGLEY HWDC") as "City, Country" for the geocoder; null if unsure. */
@@ -276,6 +279,7 @@ class OnDeviceAi internal constructor(
         internal const val RECHECK_MS = 30 * 60_000L
         internal const val MAX_FAILURES = 3
         internal const val MAX_INPUT_CHARS = 3_000
+        internal const val MAX_SHORTEN_CHARS = 300
 
         @Volatile private var instance: OnDeviceAi? = null
 
@@ -292,13 +296,21 @@ class OnDeviceAi internal constructor(
 internal object AiPrompts {
 
     private const val MAX_DESCRIPTION = 60
-    private const val MAX_EXPLANATION = 400
+    private const val MAX_NAME_WORDS = 5
+    private const val MAX_UPDATE_WORDS = 7
+    private const val MAX_SHORT_CHARS = 50
     private const val MAX_PLACE = 80
     private const val MAX_HINT_CARRIERS = 12
-    private const val MAX_EVENTS = 8
     private val FENCE = Regex("^```[a-zA-Z]*\\s*|\\s*```$")
     private val SPACES = Regex("\\s+")
+    private val NON_WORD = Regex("[^\\p{L}\\p{N}]+")
     private val NO_ANSWER = setOf("", "null", "none", "unknown", "n/a", "na", "-")
+    /** Words a shortened update may use even if the carrier didn't ("Your item has arrived" → "Parcel has arrived"). */
+    private val SMALL_WORDS = setOf("parcel", "package", "item", "is", "at", "the", "a", "an", "in", "to", "on", "for", "of", "and", "with", "has", "been", "was")
+    private val NEGATIONS = setOf(
+        "not", "no", "unable", "cannot", "cant", "couldnt", "didnt", "wasnt", "isnt", "wont", "never",
+        "failed", "missed", "unsuccessful", "attempted", "delayed", "held", "returned", "refused",
+    )
 
     /** Looks like a dispatch email or text rather than a bare number: worth asking the model about. */
     fun looksLikeMessage(text: String): Boolean = text.trim().length > 25 && text.trim().any { it.isWhitespace() }
@@ -367,32 +379,56 @@ internal object AiPrompts {
             )?.code
     }
 
-    fun explanation(delivery: Delivery, carrierName: String?): String = buildString {
-        appendLine("You explain parcel tracking to the person waiting for it.")
-        appendLine("In one or two short, plain-English sentences, say where the parcel is now and what happens next.")
-        appendLine("Decode any carrier jargon or hub codes. Don't invent dates or places that aren't below. No lists, no markdown.")
-        appendLine()
-        appendLine("Carrier: ${carrierName ?: delivery.carrierCode}")
-        appendLine("Status: ${delivery.status.label}")
-        delivery.dateExpected?.let { appendLine("Expected: $it" + (delivery.dateExpectedEnd?.let { e -> " to $e" } ?: "")) }
-        appendLine("Latest events, newest first:")
-        delivery.events.take(MAX_EVENTS).forEach { e ->
-            val parts = listOfNotNull(e.date.takeIf { it.isNotBlank() }, e.text.takeIf { it.isNotBlank() }, e.location, e.additional)
-            appendLine("- " + parts.joinToString(" | "))
+    fun shortening(kind: ShortKind, text: String): String = buildString {
+        when (kind) {
+            ShortKind.NAME -> {
+                appendLine("Shorten this shop product title to the brand and what the item is, in at most $MAX_NAME_WORDS words.")
+                appendLine("Drop sizes, colours, flavours, scents, quantities, model numbers and selling points.")
+                appendLine("Use only words from the title. Reply with only the shortened title.")
+                appendLine()
+                appendLine("Example: Finish Dishwasher Cleaner, Lemon, For a Deep Clean -> Finish Dishwasher Cleaner")
+                appendLine()
+                append("Title: $text")
+            }
+            ShortKind.UPDATE -> {
+                appendLine("Shorten this parcel tracking update to at most $MAX_UPDATE_WORDS words, keeping its meaning.")
+                appendLine("Keep any place name. Use only words from the update. Reply with only the shortened update.")
+                appendLine()
+                appendLine("Example: Your parcel is at the delivery depot and we'll let you know when it's out for delivery -> Parcel is at the delivery depot")
+                appendLine()
+                append("Update: $text")
+            }
         }
-    }.trimEnd()
-
-    fun parseExplanation(answer: String): String? {
-        val text = stripFences(answer)
-            .lines().joinToString(" ") { it.trim().removePrefix("- ").removePrefix("* ") }
-            .replace("**", "")
-            .replace(SPACES, " ")
-            .trim()
-            .trim('"')
-            .trim()
-        if (text.length < 10) return null
-        return if (text.length <= MAX_EXPLANATION) text else text.take(MAX_EXPLANATION).substringBeforeLast(' ') + "…"
     }
+
+    /**
+     * The model's shorter text, checked: one line, really shorter, within the word limit, and made
+     * only of words from [source] (plus a few small ones), so it can't invent a status or a place.
+     * If [source] says something didn't happen ("not", "failed", "missed"), the answer must too.
+     * Null when it fails any check.
+     */
+    fun parseShortening(kind: ShortKind, answer: String, source: String): String? {
+        val line = stripFences(answer).lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: return null
+        var short = line.substringAfter("->").trim()
+        for (prefix in listOf("Title:", "Update:", "Shortened:", "Answer:")) {
+            if (short.startsWith(prefix, ignoreCase = true)) short = short.substring(prefix.length)
+        }
+        short = short.replace("**", "").replace(SPACES, " ").trim().trim('"', '\'', '`', '.', ',', ';', ':', '-', ' ')
+        if (short.isEmpty() || short.lowercase() in NO_ANSWER) return null
+        val maxWords = if (kind == ShortKind.NAME) MAX_NAME_WORDS else MAX_UPDATE_WORDS
+        if (short.split(' ').size > maxWords + 1 || short.length > MAX_SHORT_CHARS) return null
+        if (short.length >= source.trim().length) return null
+
+        val sourceWords = words(source)
+        val shortWords = words(short)
+        if (shortWords.isEmpty() || shortWords.any { it !in sourceWords && it !in SMALL_WORDS }) return null
+        if (sourceWords.any { it in NEGATIONS } && shortWords.none { it in NEGATIONS }) return null
+        return short.replaceFirstChar { it.uppercaseChar() }
+    }
+
+    /** Lower-case words, apostrophes dropped ("we'll" → "well"), split at anything else. */
+    private fun words(s: String): Set<String> =
+        s.lowercase().replace("'", "").replace("’", "").split(NON_WORD).filter { it.isNotEmpty() }.toSet()
 
     fun hubLocation(raw: String, adjacent: List<String>): String = buildString {
         appendLine("A parcel carrier logged this scan location: \"${raw.take(MAX_PLACE)}\".")

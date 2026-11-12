@@ -21,15 +21,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsOff
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -45,7 +40,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -57,12 +51,11 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ricmakepeace.courier.data.Dates
 import com.ricmakepeace.courier.data.Delivery
 import com.ricmakepeace.courier.data.DeliveryEvent
-import kotlinx.coroutines.launch
+import com.ricmakepeace.courier.data.DeliveryStatus
 
 /** Longer histories show this many updates, newest first, until "Show all" is tapped. */
 private const val HISTORY_PREVIEW = 3
@@ -77,19 +70,11 @@ fun DeliveryDetailScreen(
     onNotificationsChange: (Boolean) -> Unit,
     onBack: () -> Unit,
     onMessage: (String) -> Unit,
-    /** On-device AI is on and confirmed ready. False shows the screen exactly as without it. */
-    aiAvailable: Boolean = false,
-    /** Plain-English summary of the latest events, or null if the AI couldn't give one. */
-    explainStatus: suspend (Delivery) -> String? = { null },
+    /** The AI-shortened name, if there is one: the top bar uses it when the full name won't fit. */
+    shortName: String? = null,
 ) {
     val stops = rememberRouteStops(delivery?.events.orEmpty())
-    // Kept here, not in the list item, so scrolling away and back keeps the answer.
-    // A new event clears it; a failure hides the chip for this delivery.
-    var explanation by remember(delivery?.id, delivery?.latestEvent) { mutableStateOf<String?>(null) }
-    var explaining by remember(delivery?.id, delivery?.latestEvent) { mutableStateOf(false) }
-    var explainFailed by remember(delivery?.id) { mutableStateOf(false) }
     var showAllHistory by rememberSaveable(delivery?.id) { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     // The name is the heading at the top of the list; the bar shows it only once that has scrolled away.
     val headerGone by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 } }
@@ -100,7 +85,7 @@ fun DeliveryDetailScreen(
             TopAppBar(
                 title = {
                     if (headerGone && delivery != null) {
-                        Text(delivery.description, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        FittingText(delivery.description, shortName)
                     }
                 },
                 navigationIcon = { BackButton(onBack) },
@@ -148,41 +133,6 @@ fun DeliveryDetailScreen(
                     },
                 )
             }
-            if (aiAvailable && delivery.events.isNotEmpty() && !explainFailed) {
-                item(key = "explain") {
-                    val text = explanation
-                    if (text != null) {
-                        ExplanationCard(text)
-                    } else {
-                        AssistChip(
-                            onClick = {
-                                explaining = true
-                                scope.launch {
-                                    val answer = explainStatus(delivery)
-                                    explaining = false
-                                    if (answer != null) {
-                                        explanation = answer
-                                    } else {
-                                        explainFailed = true
-                                        onMessage("Couldn't explain this one right now.")
-                                    }
-                                }
-                            },
-                            enabled = !explaining,
-                            label = { Text(if (explaining) "Explaining…" else "Explain status") },
-                            leadingIcon = {
-                                if (explaining) {
-                                    CircularProgressIndicator(Modifier.size(AssistChipDefaults.IconSize), strokeWidth = 2.dp)
-                                } else {
-                                    Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(AssistChipDefaults.IconSize), tint = MaterialTheme.colorScheme.primary)
-                                }
-                            },
-                            modifier = Modifier.padding(start = 16.dp, top = 8.dp),
-                        )
-                    }
-                }
-            }
-
             item(key = "history-heading") { HiddenHeading("Tracking history") }
             val events = delivery.events
             if (events.isEmpty()) {
@@ -226,37 +176,15 @@ fun DeliveryDetailScreen(
     }
 }
 
-@Composable
-private fun ExplanationCard(text: String) {
-    TonalCard(Modifier.padding(top = 12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
-            Text(
-                "Summary · on-device AI, may be wrong",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 6.dp),
-            )
-        }
-        Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
-    }
-}
-
-/** Name, status, expected date, then tracking number and carrier, as plain text under the top bar. */
+/**
+ * Name, expected date (until delivered), then tracking number and carrier, as plain text under the
+ * top bar. The status and the latest update's time aren't repeated here: the history shows them.
+ */
 @Composable
 private fun Header(d: Delivery, carrier: String, onCopy: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         Text(d.description, style = MaterialTheme.typography.headlineSmall)
-        Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(10.dp).background(d.status.color, CircleShape))
-            Text(
-                d.status.label,
-                style = MaterialTheme.typography.titleMedium,
-                color = d.status.color,
-                modifier = Modifier.padding(start = 8.dp),
-            )
-        }
-        val sub = deliveryWhen(d)
+        val sub = Dates.expectedText(d).takeIf { d.status != DeliveryStatus.DELIVERED }
         if (sub != null) {
             Text(
                 sub,
