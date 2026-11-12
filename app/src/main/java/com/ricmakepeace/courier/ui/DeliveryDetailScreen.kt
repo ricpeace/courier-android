@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsOff
@@ -49,6 +50,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -56,6 +58,7 @@ import com.ricmakepeace.courier.data.Dates
 import com.ricmakepeace.courier.data.Delivery
 import com.ricmakepeace.courier.data.DeliveryEvent
 import com.ricmakepeace.courier.data.DeliveryStatus
+import com.ricmakepeace.courier.data.TrackingLinks
 
 /** Longer histories show this many updates, newest first, until "Show all" is tapped. */
 private const val HISTORY_PREVIEW = 3
@@ -90,6 +93,19 @@ fun DeliveryDetailScreen(
                 },
                 navigationIcon = { BackButton(onBack) },
                 actions = {
+                    val trackingUrl = delivery?.let { TrackingLinks.url(it.carrierCode, it.trackingNumber) }
+                    if (trackingUrl != null) {
+                        val uri = LocalUriHandler.current
+                        IconButton(onClick = {
+                            // Opens the browser, or the carrier's own app if it handles the link.
+                            if (runCatching { uri.openUri(trackingUrl) }.isFailure) onMessage("Couldn't open a browser")
+                        }) {
+                            Icon(
+                                Icons.AutoMirrored.Rounded.OpenInNew,
+                                contentDescription = "Track on ${carrierName ?: "the carrier's"} website",
+                            )
+                        }
+                    }
                     if (delivery != null && notificationsOn != null) {
                         IconToggleButton(
                             checked = notificationsOn,

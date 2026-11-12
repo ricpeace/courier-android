@@ -1,0 +1,94 @@
+package com.ricmakepeace.courier.data
+
+import java.net.URLEncoder
+
+/**
+ * Each carrier's own tracking page with the tracking number filled in, for the detail screen's
+ * "Track on website" button (as in Parcel). Parcel's API has no such links, so they're kept here,
+ * keyed by Parcel's carrier codes. Carriers not listed get no button.
+ *
+ * Links were checked on 2026-11-12 with a made-up number: each opened the carrier's tracking page
+ * (some sites refuse scripted checks, but the link format is the one they use). Sites change, so
+ * a link that stops working should be fixed or removed here.
+ */
+object TrackingLinks {
+
+    private const val N = "{n}"
+
+    private val templates: Map<String, String> = mapOf(
+        // UK
+        "rm" to "https://www.royalmail.com/track-your-item#/tracking-results/$N",
+        "dpduk" to "https://track.dpd.co.uk/search?reference=$N",
+        "myher" to "https://www.evri.com/track/parcel/$N/details",
+        "yodel" to "https://www.yodel.co.uk/track/$N",
+        "inpostuk" to "https://inpost.co.uk/tracking/result?parcel_code=$N",
+        "dhluk" to "https://track.dhlecommerce.co.uk/?con=$N",
+        "dx" to "https://my.dxdelivery.com/?ref=$N",
+        "p2g" to "https://www.parcel2go.com/tracking/$N",
+        "arrowxl" to "https://askaxl.co.uk/tracking?upi=$N",
+        "anpost" to "https://www.anpost.com/Post-Parcels/Track/History?item=$N",
+        "dpdie" to "https://www.dpd.ie/tracking/?consignmentNumber=$N",
+        // Amazon (only the countries with a public tracking page)
+        "amzluk" to "https://track.amazon.co.uk/tracking/$N",
+        "amshipuk" to "https://track.amazon.co.uk/tracking/$N",
+        "amzlus" to "https://track.amazon.com/tracking/$N",
+        "amzlfr" to "https://track.amazon.fr/tracking/$N",
+        "amshipfr" to "https://track.amazon.fr/tracking/$N",
+        "amzlit" to "https://track.amazon.it/tracking/$N",
+        "amshipit" to "https://track.amazon.it/tracking/$N",
+        "amzles" to "https://track.amazon.es/tracking/$N",
+        "amzlin" to "https://track.amazon.in/tracking/$N",
+        "swiship" to "https://www.swiship.com/track?id=$N",
+        // International
+        "ups" to "https://www.ups.com/track?tracknum=$N",
+        "fedex" to "https://www.fedex.com/fedextrack/?trknbr=$N",
+        "usps" to "https://tools.usps.com/go/TrackConfirmAction?tLabels=$N",
+        "dhl" to "https://www.dhl.com/global-en/home/tracking/tracking-express.html?submit=1&tracking-id=$N",
+        "tnt" to "https://www.tnt.com/express/en_gb/site/shipping-tools/tracking.html?searchType=con&cons=$N",
+        "aliex" to "https://global.cainiao.com/newDetail.htm?mailNoList=$N",
+        "yun" to "https://www.yuntrack.com/parcelTracking?id=$N",
+        "px" to "https://track.4px.com/#/result/0/$N",
+        "landmark" to "https://track.landmarkglobal.com/?trck=$N",
+        "ont" to "https://www.ontrac.com/tracking/?number=$N",
+        "laser" to "https://www.ontrac.com/tracking/?number=$N",
+        // Europe
+        "dp" to "https://www.dhl.de/de/privatkunden/pakete-empfangen/verfolgen.html?piececode=$N",
+        "dpr" to "https://www.dhl.de/de/privatkunden/pakete-empfangen/verfolgen.html?piececode=$N",
+        "dpdpcode" to "https://tracking.dpd.de/status/en_US/parcel/$N",
+        "dpdpoland" to "https://tracktrace.dpd.com.pl/parcelDetails?typ=1&p1=$N",
+        "hermes" to "https://www.myhermes.de/empfangen/sendungsverfolgung/sendungsinformation#$N",
+        "gls" to "https://gls-group.com/GROUP/en/parcel-tracking?match=$N",
+        "glsit" to "https://www.gls-italy.com/it/servizi-per-destinatari/ricerca-spedizione?match=$N",
+        "lp" to "https://www.laposte.fr/outils/suivre-vos-envois?code=$N",
+        "chrono" to "https://www.chronopost.fr/tracking-no-cms/suivi-page?listeNumerosLT=$N",
+        "tntp" to "https://jouw.postnl.nl/track-and-trace/$N",
+        "bpost" to "https://track.bpost.cloud/btr/web/#/search?itemCode=$N&lang=en",
+        "inpost" to "https://inpost.pl/sledzenie-przesylek?number=$N",
+        "swiss" to "https://service.post.ch/ekp-web/ui/entry/search/$N",
+        "at" to "https://www.post.at/s/sendungssuche?snr=$N",
+        "postnord" to "https://www.postnord.se/en/our-tools/track-and-trace?shipmentId=$N",
+        "bring" to "https://sporing.bring.no/sporing/$N",
+        "nor" to "https://sporing.bring.no/sporing/$N",
+        "posti" to "https://www.posti.fi/en/tracking#/lahetys/$N",
+        "it" to "https://www.poste.it/cerca/index.html#/risultati-spedizioni/$N",
+        "cor" to "https://www.correos.es/es/en/tools/tracker/items/details?tracking-number=$N",
+        "packeta" to "https://tracking.packeta.com/en/?id=$N",
+        "ppl" to "https://www.ppl.cz/vyhledat-zasilku?shipmentId=$N",
+        // Rest of the world
+        "au" to "https://auspost.com.au/mypost/track/details/$N",
+        "coup" to "https://www.nzpost.co.nz/tools/tracking/item/$N",
+        "cp" to "https://www.canadapost-postescanada.ca/track-reperage/en#/details/$N",
+        "puro" to "https://www.purolator.com/en/shipping/tracker?pin=$N",
+        "jp" to "https://trackings.post.japanpost.jp/services/srv/search/direct?reqCodeNo1=$N&locale=en",
+        "kor" to "https://service.epost.go.kr/trace.RetrieveEmsRigiTraceList.comm?POST_CODE=$N&displayHeader=N",
+        "hk" to "https://www.hongkongpost.hk/en/mail_tracking/index.html?trackcode=$N",
+        "sing" to "https://www.singpost.com/track-items?trackingid=$N",
+    )
+
+    /** The carrier's tracking page for [trackingNumber]; null if we don't know the carrier's site. */
+    fun url(carrierCode: String, trackingNumber: String): String? {
+        val template = templates[carrierCode.lowercase()] ?: return null
+        val number = trackingNumber.trim().takeIf { it.isNotEmpty() } ?: return null
+        return template.replace(N, URLEncoder.encode(number, "UTF-8").replace("+", "%20"))
+    }
+}
