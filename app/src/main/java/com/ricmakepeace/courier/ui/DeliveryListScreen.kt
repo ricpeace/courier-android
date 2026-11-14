@@ -23,6 +23,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -30,14 +31,19 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -56,6 +62,12 @@ fun DeliveryListScreen(
     onAdd: () -> Unit,
     onSettings: () -> Unit,
     onRefresh: () -> Unit,
+    /** The delivery open beside the list (two panes only), marked as selected. */
+    selectedId: String? = null,
+    /** Where the list opens (first visible item, offset): the list moves when a foldable folds or unfolds. */
+    initialScroll: Pair<Int, Int> = 0 to 0,
+    /** Reports scrolling, so the next list (after a fold or unfold) opens at the same place. */
+    onScrolled: (index: Int, offset: Int) -> Unit = { _, _ -> },
 ) {
     val (active, delivered) = remember(state.visibleDeliveries) {
         val (done, open) = state.visibleDeliveries.partition { it.status == DeliveryStatus.DELIVERED }
@@ -64,7 +76,12 @@ fun DeliveryListScreen(
     }
     // As on the detail screen, the title is a heading at the top of the list, level with a parcel's
     // name there; the bar shows it only once that heading has scrolled away.
-    val listState = rememberLazyListState()
+    val listState = rememberLazyListState(initialScroll.first, initialScroll.second)
+    val reportScroll by rememberUpdatedState(onScrolled)
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+            .collect { (index, offset) -> reportScroll(index, offset) }
+    }
     val headingGone by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 } }
     val scroll = TopAppBarDefaults.pinnedScrollBehavior()
 
@@ -120,8 +137,8 @@ fun DeliveryListScreen(
                     !state.cacheLoaded -> Unit
                     state.visibleDeliveries.isEmpty() -> item(key = "empty") { EmptyState(state.lastUpdated == 0L) }
                     else -> {
-                        deliverySection("Active", active, state.shortTexts, onOpen)
-                        deliverySection("Delivered", delivered, state.shortTexts, onOpen)
+                        deliverySection("Active", active, state.shortTexts, selectedId, onOpen)
+                        deliverySection("Delivered", delivered, state.shortTexts, selectedId, onOpen)
                     }
                 }
             }
@@ -133,6 +150,7 @@ private fun LazyListScope.deliverySection(
     title: String,
     items: List<Delivery>,
     shortTexts: Map<String, String>,
+    selectedId: String?,
     onOpen: (Delivery) -> Unit,
 ) {
     if (items.isEmpty()) return
@@ -148,8 +166,13 @@ private fun LazyListScope.deliverySection(
         if (n == 1) "$title-${d.id}" else "$title-${d.id}#$n"
     }
     itemsIndexed(items, key = { i, _ -> keys[i] }) { i, d ->
-        GroupCard(index = i, count = items.size) {
-            DeliveryRow(d, shortTexts, onClick = { onOpen(d) })
+        val selected = d.id == selectedId
+        GroupCard(
+            index = i,
+            count = items.size,
+            color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+        ) {
+            DeliveryRow(d, shortTexts, selected, onClick = { onOpen(d) })
         }
     }
 }
@@ -159,8 +182,9 @@ private fun LazyListScope.deliverySection(
  * update that won't fit shows its AI-shortened version, if there is one ([shortTexts]).
  */
 @Composable
-private fun DeliveryRow(d: Delivery, shortTexts: Map<String, String>, onClick: () -> Unit) {
+private fun DeliveryRow(d: Delivery, shortTexts: Map<String, String>, selected: Boolean, onClick: () -> Unit) {
     val days = Dates.daysUntil(d)?.takeIf { it >= 0 }
+    val onCard = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface
     ListItem(
         headlineContent = { FittingText(d.description, shortTexts[d.description]) },
         supportingContent = {
@@ -170,7 +194,7 @@ private fun DeliveryRow(d: Delivery, shortTexts: Map<String, String>, onClick: (
                 deliveryWhen(d)?.let {
                     Text(
                         it,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = onCard,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = 2.dp),
@@ -180,9 +204,18 @@ private fun DeliveryRow(d: Delivery, shortTexts: Map<String, String>, onClick: (
         },
         leadingContent = { StatusIcon(d.status) },
         trailingContent = days?.let { { DaysBadge(it, d.status) } },
-        colors = cardListItemColors(),
+        colors = if (selected) {
+            ListItemDefaults.colors(
+                containerColor = Color.Transparent,
+                headlineColor = onCard,
+                supportingColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+        } else cardListItemColors(),
         // On the list item itself, so its text and the click are a single accessibility node.
-        modifier = Modifier.clickable(onClick = onClick),
+        modifier = Modifier
+            .clickable(onClick = onClick)
+            // Only when true: "not selected" on every row of a phone's list would just be noise.
+            .then(if (selected) Modifier.semantics { this.selected = true } else Modifier),
     )
 }
 

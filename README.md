@@ -73,7 +73,8 @@ like bug fixes and updated models ([ML Kit terms](https://developers.google.com/
 - `data/` — Parcel API client, JSON parsing, cache and rate limiting
 - `work/` — background check and notifications
 - `widget/` — the home-screen widget (Jetpack Glance); reads the app's saved data only
-- `ui/` — screens (list, detail, add, settings) and theme
+- `ui/` — screens (list, detail, add, settings) and theme. On tablets and unfolded foldables the list
+  stays on the left and everything else opens beside it, split at the fold when half open (`Panes.kt`)
 
 ## Testing notifications without Parcel
 

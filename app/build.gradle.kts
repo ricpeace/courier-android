@@ -57,6 +57,9 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
+    // Window size class and hinge info for the tablet/foldable layout (currentWindowAdaptiveInfoV2).
+    // From the BOM: 1.3.0, the newest stable, built against Compose 1.9/1.10 (the BOM has 1.12).
+    implementation("androidx.compose.material3.adaptive:adaptive")
     implementation("androidx.compose.material:material-icons-extended:1.7.8")
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.core:core-ktx:1.19.1")

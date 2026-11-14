@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,6 +49,29 @@ import com.ricmakepeace.courier.data.Dates
 import com.ricmakepeace.courier.data.Delivery
 import com.ricmakepeace.courier.data.DeliveryStatus
 import com.ricmakepeace.courier.data.icon
+
+/**
+ * Widest a form (Add, Settings) gets beside the list: past this, lines get hard to follow and fields
+ * look stretched. Wider panes centre it. Material suggests 600 to 840 dp for single-column content.
+ * Phones never apply it, so they look as they always did, even on their side.
+ */
+internal val FormMaxWidth = 640.dp
+
+/** Widest a delivery's history gets beside the list before it's centred. */
+internal val ReadingMaxWidth = 840.dp
+
+/**
+ * Centres a scrolling column at most [max] wide. Put it after `verticalScroll` so the whole width,
+ * margins included, still scrolls. Narrower than [max], it just fills the width.
+ */
+internal fun Modifier.centredMaxWidth(max: Dp): Modifier =
+    fillMaxWidth().wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = max).fillMaxWidth()
+
+/**
+ * Padding for each side of a lazy list so its items are at most [max] wide and centred in
+ * [available]. As content padding, not a modifier, so the margins still scroll the list.
+ */
+internal fun sideInset(available: Dp, max: Dp): Dp = ((available - max) / 2).coerceAtLeast(0.dp)
 
 /** Parcel's home page, where people can get the app and its Premium subscription Courier needs. */
 internal const val PARCEL_URL = "https://parcelapp.net"
@@ -185,11 +210,13 @@ fun GroupCard(
     count: Int,
     modifier: Modifier = Modifier,
     joined: Boolean = false,
+    /** A selected row (the delivery open beside the list) uses secondaryContainer, as Material marks selection. */
+    color: Color = MaterialTheme.colorScheme.surfaceContainer,
     content: @Composable () -> Unit,
 ) {
     Surface(
         shape = groupShape(index, count, joined),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = color,
         modifier = modifier
             .padding(horizontal = 16.dp)
             .padding(bottom = if (index < count - 1 && !joined) 2.dp else 0.dp)

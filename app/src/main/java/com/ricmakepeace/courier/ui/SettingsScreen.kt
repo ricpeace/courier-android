@@ -97,6 +97,8 @@ fun SettingsScreen(
     aiDownload: AiDownloadProgress?,
     onDownloadAi: () -> Unit,
     onToggleAi: (Boolean) -> Unit,
+    /** Beside the list on a big screen: the settings are kept to a readable width. */
+    twoPane: Boolean = false,
 ) {
     val uri = LocalUriHandler.current
     // Plain remember, not rememberSaveable: the key must never be written to the saved-state Bundle.
@@ -120,7 +122,9 @@ fun SettingsScreen(
                 .padding(padding)
                 .imePadding()
                 .verticalScroll(rememberScrollState())
-                .padding(bottom = 32.dp),
+                .padding(bottom = 32.dp)
+                // Phones, even on their side, keep the full width they always had.
+                .then(if (twoPane) Modifier.centredMaxWidth(FormMaxWidth) else Modifier),
         ) {
             SectionTitle("Parcel account")
             TonalCard {

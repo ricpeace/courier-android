@@ -6,6 +6,7 @@ import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
@@ -80,6 +81,8 @@ fun DeliveryDetailScreen(
     onMessage: (String) -> Unit,
     /** The AI-shortened name, if there is one: the top bar uses it when the full name won't fit. */
     shortName: String? = null,
+    /** Beside the list on a big screen: the content is kept to a readable width. */
+    twoPane: Boolean = false,
 ) {
     val stops = rememberRouteStops(delivery?.events.orEmpty())
     var showAllHistory by rememberSaveable(delivery?.id) { mutableStateOf(false) }
@@ -138,69 +141,79 @@ fun DeliveryDetailScreen(
             return@Scaffold
         }
         val context = LocalContext.current
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + 32.dp),
-        ) {
-            item(key = "header") {
-                Header(
-                    delivery,
-                    carrierName ?: delivery.carrierCode,
-                    onCopy = {
-                        context.getSystemService(ClipboardManager::class.java)
-                            .setPrimaryClip(ClipData.newPlainText("Tracking number", delivery.trackingNumber))
-                        // Android 13+ shows its own "copied" confirmation.
-                        if (Build.VERSION.SDK_INT < 33) onMessage("Tracking number copied")
-                    },
-                )
-            }
-            item(key = "history-heading") { HiddenHeading("Tracking history") }
-            val events = delivery.events
-            if (events.isEmpty()) {
-                item(key = "history-empty") {
-                    TonalCard {
-                        Text(
-                            "No tracking information yet. Parcel will fill this in once the carrier has details.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+        BoxWithConstraints {
+            // On a tablet the history would otherwise run the whole width of the pane. Phones,
+            // even on their side, keep the full width they always had.
+            val side = if (twoPane) sideInset(maxWidth, ReadingMaxWidth) else 0.dp
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = side,
+                    top = padding.calculateTopPadding(),
+                    end = side,
+                    bottom = padding.calculateBottomPadding() + 32.dp,
+                ),
+            ) {
+                item(key = "header") {
+                    Header(
+                        delivery,
+                        carrierName ?: delivery.carrierCode,
+                        onCopy = {
+                            context.getSystemService(ClipboardManager::class.java)
+                                .setPrimaryClip(ClipData.newPlainText("Tracking number", delivery.trackingNumber))
+                            // Android 13+ shows its own "copied" confirmation.
+                            if (Build.VERSION.SDK_INT < 33) onMessage("Tracking number copied")
+                        },
+                    )
                 }
-            } else {
-                // A short history shows in full; hiding just one update behind a button isn't worth it.
-                val expandable = events.size > HISTORY_PREVIEW + 1
-                val collapsed = !showAllHistory && expandable
-                val shown = if (collapsed) events.take(HISTORY_PREVIEW) else events
-                val cards = shown.size + if (expandable) 1 else 0
-                itemsIndexed(shown) { i, event ->
-                    // One card for the whole history, so the line runs unbroken from stop to stop.
-                    GroupCard(index = i, count = cards, joined = true) {
-                        TimelineRow(event, isFirst = i == 0, isLast = i == shown.lastIndex, accent = delivery.status.color)
+                item(key = "history-heading") { HiddenHeading("Tracking history") }
+                val events = delivery.events
+                if (events.isEmpty()) {
+                    item(key = "history-empty") {
+                        TonalCard {
+                            Text(
+                                "No tracking information yet. Parcel will fill this in once the carrier has details.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
-                }
-                if (expandable) {
-                    item(key = "history-toggle") {
-                        GroupCard(index = cards - 1, count = cards, joined = true) {
-                            TextButton(
-                                onClick = {
-                                    showAllHistory = collapsed
-                                    // Folding a long list from far down would leave the map on screen
-                                    // and the history above it: go back to the start of the history.
-                                    if (!collapsed) scope.launch {
-                                        if (listState.firstVisibleItemIndex > HISTORY_ITEM) listState.scrollToItem(HISTORY_ITEM)
-                                    }
-                                },
-                                modifier = Modifier.padding(start = 36.dp, bottom = 4.dp),
-                            ) { Text(if (collapsed) "Show all ${events.size} updates" else "Show fewer updates") }
+                } else {
+                    // A short history shows in full; hiding just one update behind a button isn't worth it.
+                    val expandable = events.size > HISTORY_PREVIEW + 1
+                    val collapsed = !showAllHistory && expandable
+                    val shown = if (collapsed) events.take(HISTORY_PREVIEW) else events
+                    val cards = shown.size + if (expandable) 1 else 0
+                    itemsIndexed(shown) { i, event ->
+                        // One card for the whole history, so the line runs unbroken from stop to stop.
+                        GroupCard(index = i, count = cards, joined = true) {
+                            TimelineRow(event, isFirst = i == 0, isLast = i == shown.lastIndex, accent = delivery.status.color)
+                        }
+                    }
+                    if (expandable) {
+                        item(key = "history-toggle") {
+                            GroupCard(index = cards - 1, count = cards, joined = true) {
+                                TextButton(
+                                    onClick = {
+                                        showAllHistory = collapsed
+                                        // Folding a long list from far down would leave the map on screen
+                                        // and the history above it: go back to the start of the history.
+                                        if (!collapsed) scope.launch {
+                                            if (listState.firstVisibleItemIndex > HISTORY_ITEM) listState.scrollToItem(HISTORY_ITEM)
+                                        }
+                                    },
+                                    modifier = Modifier.padding(start = 36.dp, bottom = 4.dp),
+                                ) { Text(if (collapsed) "Show all ${events.size} updates" else "Show fewer updates") }
+                            }
                         }
                     }
                 }
-            }
 
-            if (stops.isNotEmpty()) {
-                item(key = "map-heading") { HiddenHeading("Route map") }
-                item(key = "map") { DeliveryMapCard(delivery, stops) }
+                if (stops.isNotEmpty()) {
+                    item(key = "map-heading") { HiddenHeading("Route map") }
+                    item(key = "map") { DeliveryMapCard(delivery, stops) }
+                }
             }
         }
     }

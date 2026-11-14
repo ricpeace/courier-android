@@ -7,6 +7,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -14,8 +16,32 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.LayoutDirection
+import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -29,9 +55,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -42,12 +70,11 @@ import com.ricmakepeace.courier.MainViewModel
 import com.ricmakepeace.courier.Shortcuts
 import com.ricmakepeace.courier.data.AppShortcut
 import com.ricmakepeace.courier.data.RefreshPlanner
+import com.ricmakepeace.courier.ui.Routes.ADD
+import com.ricmakepeace.courier.ui.Routes.DETAIL
+import com.ricmakepeace.courier.ui.Routes.LIST
+import com.ricmakepeace.courier.ui.Routes.SETTINGS
 import java.time.LocalDateTime
-
-private const val LIST = "list"
-private const val ADD = "add"
-private const val SETTINGS = "settings"
-private const val DETAIL = "detail:"
 
 @Composable
 fun CourierApp(vm: MainViewModel) {
@@ -59,6 +86,15 @@ fun CourierApp(vm: MainViewModel) {
     val snackbar = remember { SnackbarHostState() }
     val context = LocalContext.current
     val carrierNames = remember(state.carriers) { state.carriers.associate { it.code to it.name } }
+    // Follows the window, not the device: folding, unfolding, split screen and rotating all land here.
+    val window = currentWindowAdaptiveInfoV2()
+    val twoPane = Panes.isTwoPane(
+        window.windowSizeClass.minWidthDp,
+        window.windowSizeClass.minHeightDp,
+        LocalConfiguration.current.smallestScreenWidthDp,
+    )
+    // A foldable half open like a book: the panes split at the fold rather than straddle it.
+    val hinge = window.windowPosture.hingeList.firstOrNull { it.isVertical && it.isSeparating }?.bounds
 
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (!granted) {
@@ -94,112 +130,250 @@ fun CourierApp(vm: MainViewModel) {
             vm.clearAiSuggestion()
         }
     }
-    // Leaving the Add screen (cancel, back, added) stops waiting for the barcode scanner. Only a
-    // change away from Add counts: a shortcut may start the scanner before Add is first shown.
+    // What's typed in Add is kept while another screen is open (beside the list, tapping a delivery
+    // or Settings replaces Add), and dropped only when Add is closed on purpose: cancel, Back, added.
+    val savedScreens = rememberSaveableStateHolder()
+    fun closeAdd() {
+        savedScreens.removeState(ADD)
+        if (route == ADD) route = LIST
+    }
+    // The list's scroll position, saved here because the list moves between the two layouts (and
+    // each place has its own list state). Each list starts from it and keeps it up to date.
+    var listIndex by rememberSaveable { mutableIntStateOf(0) }
+    var listOffset by rememberSaveable { mutableIntStateOf(0) }
+
+    // Leaving the Add screen (cancel, back, added, or another screen beside the list) stops waiting
+    // for the barcode scanner, so it never pops up over a different screen; a number already
+    // scanned is in Add's kept text. Only a change away from Add counts: a shortcut may start the
+    // scanner before Add is first shown.
     var previousRoute by remember { mutableStateOf(route) }
     LaunchedEffect(route) {
         if (previousRoute == ADD && route != ADD) vm.cancelScan()
+        // On a phone the list has always opened at the top on the way back from another screen.
+        if (!twoPane && previousRoute == LIST && route != LIST) { listIndex = 0; listOffset = 0 }
         previousRoute = route
     }
     // Every screen goes back to the list. With predictive back (enableOnBackInvokedCallback) this
     // callback is only registered off the list, so on the list the system shows its back-to-home preview.
-    BackHandler(enabled = route != LIST) { route = LIST }
+    // Beside the list, "back to the list" empties the second pane.
+    BackHandler(enabled = route != LIST) { if (route == ADD) closeAdd() else route = LIST }
+
+    val listScreen = @Composable {
+        DeliveryListScreen(
+            state = state,
+            onOpen = { route = DETAIL + it.id },
+            onAdd = { Shortcuts.reportUsed(context, AppShortcut.ADD); route = ADD },
+            onSettings = { route = SETTINGS },
+            onRefresh = { vm.refresh(userInitiated = true) },
+            selectedId = Panes.selectedId(route, twoPane),
+            initialScroll = listIndex to listOffset,
+            onScrolled = { index, offset ->
+                // Not while the saved list is still loading: an empty list would read as "at the top".
+                if (state.cacheLoaded) { listIndex = index; listOffset = offset }
+            },
+        )
+    }
 
     // Surface sets the default text colour for the theme (white in dark mode).
     Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
-    Box(Modifier.fillMaxSize()) {
-        AnimatedContent(
-            targetState = route,
-            transitionSpec = {
+    PaneLayout(
+        twoPane = twoPane,
+        hinge = hinge,
+        list = listScreen,
+        main = {
+            // One AnimatedContent for both layouts, always at this spot: when the window changes shape
+            // only the list moves, so an open screen (and Add's typed text) is never rebuilt.
+            AnimatedContent(
+                targetState = Panes.mainRoute(route, twoPane),
+                transitionSpec = {
+                    when (Panes.motion(initialState, targetState, twoPane)) {
+                        Motion.RISE -> slideInVertically { it } togetherWith fadeOut()
+                        Motion.SINK -> fadeIn() togetherWith slideOutVertically { it }
+                        Motion.BACK -> slideInHorizontally { -it / 3 } togetherWith slideOutHorizontally { it }
+                        Motion.FORWARD -> slideInHorizontally { it } togetherWith slideOutHorizontally { -it / 3 }
+                        Motion.FADE -> fadeIn() togetherWith fadeOut()
+                        Motion.NONE -> EnterTransition.None togetherWith ExitTransition.None
+                    }
+                },
+                label = "navigation",
+            ) { current ->
                 when {
-                    targetState == ADD -> slideInVertically { it } togetherWith fadeOut()
-                    initialState == ADD -> fadeIn() togetherWith slideOutVertically { it }
-                    targetState == LIST -> slideInHorizontally { -it / 3 } togetherWith slideOutHorizontally { it }
-                    else -> slideInHorizontally { it } togetherWith slideOutHorizontally { -it / 3 }
-                }
-            },
-            label = "navigation",
-        ) { current ->
-            when {
-                current == ADD -> AddDeliveryScreen(
-                    carriers = state.carriers,
-                    carriersLoaded = state.carriersLoaded,
-                    adding = state.adding,
-                    addsLeft = state.addsLeftToday,
-                    prefill = addPrefill,
-                    onPrefillUsed = vm::consumeAddPrefill,
-                    aiSuggestion = aiSuggestion,
-                    onAskAi = { vm.enhanceFromText(it) },
-                    onAiDone = vm::clearAiSuggestion,
-                    scanner = state.scanner,
-                    onScan = vm::scanBarcode,
-                    onCancel = { route = LIST },
-                    onRetryCarriers = { vm.loadCarriers(force = true) },
-                    onSubmit = { vm.addDelivery(it) { route = LIST } },
-                )
-                current == SETTINGS -> SettingsScreen(
-                    hasKey = state.hasKey,
-                    notificationsEnabled = state.notificationsEnabled,
-                    refreshSettings = state.refreshSettings,
-                    notificationSettings = state.notificationSettings,
-                    onNotificationSettingsChange = vm::setNotificationSettings,
-                    nextCheckAt = state.nextCheckAt,
-                    closeWatchCount = state.deliveries.count { RefreshPlanner.needsCloseWatch(it, LocalDateTime.now()) },
-                    readsUsed = state.readsUsedThisHour,
-                    addsLeft = state.addsLeftToday,
-                    onBack = { route = LIST },
-                    onSaveKey = { vm.saveApiKey(it); route = LIST },
-                    onSignOut = { vm.signOut() },
-                    onToggleNotifications = { on ->
-                        vm.setNotifications(on)
-                        if (on) askForNotificationsIfNeeded()
-                    },
-                    onRefreshSettingsChange = vm::setRefreshSettings,
-                    aiEnabled = state.aiEnabled,
-                    aiAvailable = state.aiAvailable,
-                    aiChecking = state.aiChecking,
-                    aiProblem = state.aiProblem,
-                    aiDownloadable = state.aiDownloadable,
-                    aiDownload = state.aiDownload,
-                    onDownloadAi = vm::downloadAiModel,
-                    onToggleAi = vm::setOnDeviceAi,
-                )
-                current.startsWith(DETAIL) -> {
-                    val id = current.removePrefix(DETAIL)
-                    val delivery = state.visibleDeliveries.firstOrNull { it.id == id }
-                    // Opened from a notification before the saved list has loaded: wait a moment.
-                    if (delivery == null && !state.cacheLoaded) return@AnimatedContent
-                    DeliveryDetailScreen(
-                        delivery = delivery,
-                        carrierName = delivery?.let { carrierNames[it.carrierCode] },
-                        // Demo deliveries are never notified, so they get no mute switch either.
-                        notificationsOn = if (state.notificationsEnabled && state.demoDeliveries.none { it.id == id }) {
-                            id !in state.mutedDeliveries
-                        } else null,
-                        onNotificationsChange = { on -> vm.setMuted(id, muted = !on) },
-                        onBack = { route = LIST },
-                        onMessage = vm::showMessage,
-                        shortName = delivery?.let { state.shortTexts[it.description] },
+                    current == Routes.NOTHING -> NothingOpen(
+                        hasDeliveries = state.hasKey && state.visibleDeliveries.isNotEmpty(),
                     )
+                    current == ADD -> savedScreens.SaveableStateProvider(ADD) { AddDeliveryScreen(
+                        carriers = state.carriers,
+                        carriersLoaded = state.carriersLoaded,
+                        adding = state.adding,
+                        addsLeft = state.addsLeftToday,
+                        prefill = addPrefill,
+                        onPrefillUsed = vm::consumeAddPrefill,
+                        aiSuggestion = aiSuggestion,
+                        onAskAi = { vm.enhanceFromText(it) },
+                        onAiDone = vm::clearAiSuggestion,
+                        scanner = state.scanner,
+                        onScan = vm::scanBarcode,
+                        onCancel = ::closeAdd,
+                        onRetryCarriers = { vm.loadCarriers(force = true) },
+                        onSubmit = { vm.addDelivery(it) { closeAdd() } },
+                        twoPane = twoPane,
+                    ) }
+                    current == SETTINGS -> SettingsScreen(
+                        hasKey = state.hasKey,
+                        notificationsEnabled = state.notificationsEnabled,
+                        refreshSettings = state.refreshSettings,
+                        notificationSettings = state.notificationSettings,
+                        onNotificationSettingsChange = vm::setNotificationSettings,
+                        nextCheckAt = state.nextCheckAt,
+                        closeWatchCount = state.deliveries.count { RefreshPlanner.needsCloseWatch(it, LocalDateTime.now()) },
+                        readsUsed = state.readsUsedThisHour,
+                        addsLeft = state.addsLeftToday,
+                        onBack = { route = LIST },
+                        onSaveKey = { vm.saveApiKey(it); route = LIST },
+                        twoPane = twoPane,
+                        onSignOut = { savedScreens.removeState(ADD); vm.signOut() },
+                        onToggleNotifications = { on ->
+                            vm.setNotifications(on)
+                            if (on) askForNotificationsIfNeeded()
+                        },
+                        onRefreshSettingsChange = vm::setRefreshSettings,
+                        aiEnabled = state.aiEnabled,
+                        aiAvailable = state.aiAvailable,
+                        aiChecking = state.aiChecking,
+                        aiProblem = state.aiProblem,
+                        aiDownloadable = state.aiDownloadable,
+                        aiDownload = state.aiDownload,
+                        onDownloadAi = vm::downloadAiModel,
+                        onToggleAi = vm::setOnDeviceAi,
+                    )
+                    current.startsWith(DETAIL) -> {
+                        val id = current.removePrefix(DETAIL)
+                        val delivery = state.visibleDeliveries.firstOrNull { it.id == id }
+                        // Opened from a notification before the saved list has loaded: wait a moment.
+                        if (delivery == null && !state.cacheLoaded) return@AnimatedContent
+                        DeliveryDetailScreen(
+                            delivery = delivery,
+                            carrierName = delivery?.let { carrierNames[it.carrierCode] },
+                            // Demo deliveries are never notified, so they get no mute switch either.
+                            notificationsOn = if (state.notificationsEnabled && state.demoDeliveries.none { it.id == id }) {
+                                id !in state.mutedDeliveries
+                            } else null,
+                            onNotificationsChange = { on -> vm.setMuted(id, muted = !on) },
+                            onBack = { route = LIST },
+                            onMessage = vm::showMessage,
+                            shortName = delivery?.let { state.shortTexts[it.description] },
+                            twoPane = twoPane,
+                        )
+                    }
+                    else -> listScreen()
                 }
-                else -> DeliveryListScreen(
-                    state = state,
-                    onOpen = { route = DETAIL + it.id },
-                    onAdd = { Shortcuts.reportUsed(context, AppShortcut.ADD); route = ADD },
-                    onSettings = { route = SETTINGS },
-                    onRefresh = { vm.refresh(userInitiated = true) },
+            }
+        },
+        snackbar = {
+            SnackbarHost(
+                snackbar,
+                modifier = Modifier
+                    .navigationBarsPadding()
+                    .imePadding()
+                    // Above the list's add button (56 dp FAB + 16 dp margin), as Material places it.
+                    // Beside the list it sits under the second pane, away from the button.
+                    .padding(bottom = if (Panes.mainHasFab(route, twoPane, state.hasKey)) 72.dp else 0.dp),
+            )
+        },
+    )
+    }
+}
+
+/** The second pane with nothing open: a quiet placeholder, as the list beside it does the talking. */
+@Composable
+private fun NothingOpen(hasDeliveries: Boolean) {
+    Column(
+        Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(
+            Icons.Rounded.Inventory2, contentDescription = null,
+            tint = MaterialTheme.colorScheme.outline, modifier = Modifier.size(56.dp),
+        )
+        // Without deliveries (or a key) the list already says what to do; repeating it here would shout.
+        if (hasDeliveries) {
+            Text(
+                "Select a delivery",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 12.dp),
+            )
+        }
+    }
+}
+
+/**
+ * One pane: [main] fills the window, as on a phone. Two panes: [list] at the start, [main] beside it
+ * and [snackbar] at the bottom of [main], split at a separating hinge if there is one.
+ *
+ * All four slots are always composed in the same order, so [main]'s content keeps its place in the
+ * composition (and its saved state) when the window switches between one pane and two.
+ */
+@Composable
+private fun PaneLayout(
+    twoPane: Boolean,
+    hinge: Rect?,
+    list: @Composable () -> Unit,
+    main: @Composable () -> Unit,
+    snackbar: @Composable () -> Unit,
+) {
+    // Hinge bounds come in window coordinates; this layout fills the window, but in split screen
+    // or a freeform window it needn't start at the window's edge.
+    var originX by remember { mutableIntStateOf(0) }
+    val divider = MaterialTheme.colorScheme.outlineVariant
+    val slots = listOf(
+        @Composable {
+            // Each pane only gets the window insets on its own outer edges.
+            if (twoPane) Box(Modifier.consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.End))) { list() }
+        },
+        // Takes the gap's width: 1 dp, or a hinge's own width (usually none) when split at one.
+        @Composable { if (twoPane) Box(Modifier.background(divider)) },
+        @Composable {
+            Box(
+                Modifier
+                    .clipToBounds()
+                    .then(
+                        if (twoPane) Modifier.consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Start))
+                        else Modifier,
+                    ),
+            ) { main() }
+        },
+        snackbar,
+    )
+    Layout(
+        contents = slots,
+        modifier = Modifier.fillMaxSize().onPlaced { originX = it.positionInWindow().x.roundToInt() },
+    ) { (listSlot, dividerSlot, mainSlot, snackbarSlot), constraints ->
+        val width = constraints.maxWidth
+        val height = constraints.maxHeight
+        val split = if (!twoPane) null else {
+            val fold = hinge?.let {
+                Panes.fromStart(
+                    left = it.left.roundToInt() - originX,
+                    right = it.right.roundToInt() - originX,
+                    width = width,
+                    rtl = layoutDirection == LayoutDirection.Rtl,
                 )
             }
+            Panes.split(width, Panes.LIST_WIDTH_DP.dp.roundToPx(), 1.dp.roundToPx(), fold?.first, fold?.second)
         }
-        SnackbarHost(
-            snackbar,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .imePadding()
-                // Above the list's add button (56 dp FAB + 16 dp margin), as Material places it.
-                .padding(bottom = if (route == LIST && state.hasKey) 72.dp else 0.dp),
-        )
-    }
+        val mainStart = split?.let { it.list + it.gap } ?: 0
+        val mainWidth = width - mainStart
+        val lists = if (split == null) emptyList() else listSlot.map { it.measure(Constraints.fixed(split.list, height)) }
+        val dividers = if (split == null) emptyList() else dividerSlot.map { it.measure(Constraints.fixed(split.gap, height)) }
+        val mains = mainSlot.map { it.measure(Constraints.fixed(mainWidth, height)) }
+        val snackbars = snackbarSlot.map { it.measure(Constraints(maxWidth = mainWidth, maxHeight = height)) }
+        layout(width, height) {
+            lists.forEach { it.placeRelative(0, 0) }
+            dividers.forEach { it.placeRelative(split!!.list, 0) }
+            mains.forEach { it.placeRelative(mainStart, 0) }
+            snackbars.forEach { it.placeRelative(mainStart + (mainWidth - it.width) / 2, height - it.height) }
+        }
     }
 }
