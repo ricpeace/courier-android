@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import com.ricmakepeace.courier.data.AppShortcut
 import com.ricmakepeace.courier.ui.CourierApp
 import com.ricmakepeace.courier.ui.CourierTheme
 
@@ -40,6 +41,17 @@ class MainActivity : ComponentActivity() {
         if (intent.getBooleanExtra(EXTRA_ADD_DELIVERY, false)) {
             intent.removeExtra(EXTRA_ADD_DELIVERY)
             viewModel.openAdd()
+        }
+        // The launcher icon's long-press shortcuts (Shortcuts.kt). The action is cleared so a
+        // recreated activity doesn't open the scanner again; a relaunch from Recents carries the
+        // original intent, so that's skipped too. Without an API key the app just opens.
+        AppShortcut.forAction(intent.action)?.let { shortcut ->
+            intent.action = null
+            val fromRecents = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+            if (!fromRecents && viewModel.state.value.hasKey) {
+                if (shortcut == AppShortcut.ADD) Shortcuts.reportUsed(this, shortcut) // scanning reports itself
+                viewModel.openAdd(scan = shortcut == AppShortcut.SCAN)
+            }
         }
         if (intent.action == Intent.ACTION_SEND && intent.type?.startsWith("text/") == true) {
             val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()

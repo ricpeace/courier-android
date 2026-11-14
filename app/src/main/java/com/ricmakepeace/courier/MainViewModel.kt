@@ -7,6 +7,11 @@ import com.ricmakepeace.courier.data.AiDownload
 import com.ricmakepeace.courier.data.AiPrompts
 import com.ricmakepeace.courier.data.AiReply
 import com.ricmakepeace.courier.data.ApiException
+import com.ricmakepeace.courier.data.AppShortcut
+import com.ricmakepeace.courier.data.BarcodeKind
+import com.ricmakepeace.courier.data.BarcodeParser
+import com.ricmakepeace.courier.data.ScanEvent
+import com.ricmakepeace.courier.data.ScanPhase
 import com.ricmakepeace.courier.data.Carrier
 import com.ricmakepeace.courier.data.CarrierDetector
 import com.ricmakepeace.courier.data.Delivery
@@ -28,6 +33,7 @@ import com.ricmakepeace.courier.widget.CourierWidgets
 import com.ricmakepeace.courier.work.Notifier
 import com.ricmakepeace.courier.work.RefreshWorker
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
@@ -87,6 +93,8 @@ data class UiState(
      * text won't fit. Empty while the on-device AI is switched off.
      */
     val shortTexts: Map<String, String> = emptyMap(),
+    /** Where a barcode scan from the Add screen has got to (see [ScanPhase]). */
+    val scanner: ScanPhase = ScanPhase.Idle,
 ) {
     /** What the screens show: any demo deliveries, then Parcel's. Worked out once per state. */
     val visibleDeliveries: List<Delivery> = if (demoDeliveries.isEmpty()) deliveries else demoDeliveries + deliveries
@@ -133,6 +141,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** The widget's AI summary line, written here (the widget only reads it). */
     private val digests = DigestCache(File(app.filesDir, DigestCache.FILE_NAME))
 
+    private val barcodeScanner = BarcodeScanner(app)
+    private var scanJob: Job? = null
+
     /** Counts the app coming to the foreground: the AI only answers then, so its work is retried. */
     private val resumes = MutableStateFlow(0)
 
@@ -154,6 +165,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // widget picker gets its preview from the app, published once while the app is open.
         updateWidget()
         viewModelScope.launch { CourierWidgets.publishPreviewIfNeeded(app) }
+        syncConnectedExtras()
+    }
+
+    /**
+     * Things that follow whether an API key is saved: the launcher shortcuts (shown only while
+     * connected) and, while connected, a low-priority request for the barcode scanner module so the
+     * first scan rarely has to wait for a download.
+     */
+    private fun syncConnectedExtras() {
+        val connected = repo.apiKey != null
+        val app = getApplication<Application>()
+        viewModelScope.launch { Shortcuts.sync(app, connected) }
+        if (connected) barcodeScanner.installLater()
     }
 
     /**
@@ -302,6 +326,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             updateWidget()
             syncBackgroundWork()
+            syncConnectedExtras()
             refresh(userInitiated = true)
         }
     }
@@ -309,11 +334,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun signOut() {
         viewModelScope.launch {
             refreshJob?.cancelAndJoin()
+            cancelScan()
             repo.signOut()
             Notifier.cancelAll(getApplication())
             _state.update { it.copy(hasKey = false, deliveries = emptyList(), lastUpdated = 0) }
             updateWidget() // "Connect Courier to Parcel"
             syncBackgroundWork()
+            syncConnectedExtras()
         }
     }
 
@@ -367,9 +394,76 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _openRequest.value = id
     }
 
-    /** Opens the Add delivery screen, empty (the widget's add button). */
-    fun openAdd() {
+    /**
+     * Opens the Add delivery screen, empty (the widget's add button, the launcher shortcuts); with
+     * [scan], opens the barcode scanner over it straight away.
+     */
+    fun openAdd(scan: Boolean = false) {
         _addPrefill.value = TrackingMatch("", null)
+        if (scan) scanBarcode()
+    }
+
+    /**
+     * Opens Google's barcode scanner for the Add screen, downloading it first if needed
+     * ([UiState.scanner] shows progress). A number found fills the tracking field through
+     * [addPrefill]; cancelling leaves the screen as it was; a failure is a snackbar.
+     */
+    fun scanBarcode() {
+        if (!_state.value.scanner.acceptsTap) return
+        // A tap while "scanning" means the scanner's screen never showed: start again.
+        scanJob?.cancel()
+        Shortcuts.reportUsed(getApplication(), AppShortcut.SCAN)
+        step(ScanEvent.Tap)
+        val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            val self = coroutineContext[Job]
+            // Only this scan's reports count: not ones arriving after it was cancelled or replaced.
+            fun current() = self != null && self.isActive && scanJob === self
+            try {
+                val result = barcodeScanner.scan(
+                    onDownload = { progress -> if (current()) step(ScanEvent.Progress(progress)) },
+                    onLaunch = { if (current()) step(ScanEvent.Launched) },
+                )
+                if (current()) step(ScanEvent.Ended)
+                when (result) {
+                    is BarcodeScanner.Result.Scanned -> onScanned(result.text, result.kind)
+                    BarcodeScanner.Result.Ready -> _messages.send("Barcode scanner ready. Tap the scan button to scan.")
+                    BarcodeScanner.Result.Cancelled, BarcodeScanner.Result.TimedOut -> Unit
+                    is BarcodeScanner.Result.Failed -> _messages.send(result.message)
+                }
+            } finally {
+                if (scanJob === self) {
+                    scanJob = null
+                    step(ScanEvent.Ended)
+                }
+            }
+        }
+        scanJob = job
+        job.start()
+    }
+
+    private fun step(event: ScanEvent) {
+        _state.update { it.copy(scanner = it.scanner.next(event)) }
+    }
+
+    /** The Add screen was left: stop waiting for the scanner (a download carries on in Play services). */
+    fun cancelScan() {
+        scanJob?.cancel()
+        scanJob = null
+        step(ScanEvent.Ended)
+    }
+
+    /**
+     * A scanned barcode: the tracking number in it fills the field (other fields are kept). A link
+     * or message goes the way a share does, so the on-device AI, if on, can add details or find a
+     * number the format rules missed. Nothing usable leaves the field alone, with a snackbar.
+     */
+    private fun onScanned(text: String, kind: BarcodeKind) {
+        val scanned = BarcodeParser.parse(text, kind, _state.value.carriers)
+        scanned.match?.let { _addPrefill.value = it }
+        val noNumber = "No tracking number in that barcode"
+        val asking = scanned.text != null &&
+            enhanceFromText(scanned.text, messageIfNoNumber = if (scanned.match == null) noNumber else null)
+        if (scanned.match == null && !asking) showMessage(noNumber)
     }
 
     fun consumeOpenRequest() {

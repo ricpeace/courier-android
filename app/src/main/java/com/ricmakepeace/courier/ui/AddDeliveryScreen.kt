@@ -25,6 +25,14 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import kotlin.math.roundToInt
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -62,7 +70,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
+import com.ricmakepeace.courier.R
 import com.ricmakepeace.courier.data.Carrier
+import com.ricmakepeace.courier.data.ScanPhase
 import com.ricmakepeace.courier.data.CarrierDetector
 import com.ricmakepeace.courier.data.DeliveryRepository
 import com.ricmakepeace.courier.data.ExtractedDelivery
@@ -85,6 +95,10 @@ fun AddDeliveryScreen(
     onAskAi: (String) -> Unit,
     /** The suggestion was used, or the screen closed: drop it and stop any AI work. */
     onAiDone: () -> Unit,
+    /** Where a barcode scan has got to: the button shows progress while it gets ready. */
+    scanner: ScanPhase,
+    /** Opens the barcode scanner; what it finds arrives through [prefill]. */
+    onScan: () -> Unit,
     onCancel: () -> Unit,
     onRetryCarriers: () -> Unit,
     onSubmit: (NewDelivery) -> Unit,
@@ -222,6 +236,16 @@ fun AddDeliveryScreen(
                     onValueChange = { tracking = it },
                     label = { Text("Tracking number") },
                     singleLine = true,
+                    trailingIcon = { ScanButton(scanner, onScan) },
+                    supportingText = if (scanner is ScanPhase.Downloading) {
+                        {
+                            val p = scanner.progress
+                            Text(
+                                if (p == null) "Downloading the barcode scanner…"
+                                else "Downloading the barcode scanner… ${(p * 100).roundToInt()}%",
+                            )
+                        }
+                    } else null,
                     keyboardOptions = KeyboardOptions(
                         capitalization = KeyboardCapitalization.Characters,
                         keyboardType = KeyboardType.Ascii,
@@ -307,6 +331,30 @@ fun AddDeliveryScreen(
             onPick = { pickedCode = it.code; picking = false },
             onDismiss = { picking = false },
         )
+    }
+}
+
+/** The tracking field's trailing button: opens the scanner, or shows progress while it gets ready. */
+@Composable
+private fun ScanButton(scanner: ScanPhase, onScan: () -> Unit) {
+    if (!scanner.busy) {
+        IconButton(onClick = onScan) {
+            Icon(painterResource(R.drawable.ic_barcode_scanner), contentDescription = "Scan barcode")
+        }
+        return
+    }
+    Box(
+        Modifier
+            .minimumInteractiveComponentSize()
+            .semantics { contentDescription = "Getting the barcode scanner ready" },
+        contentAlignment = Alignment.Center,
+    ) {
+        val progress = (scanner as? ScanPhase.Downloading)?.progress
+        if (progress != null) {
+            CircularProgressIndicator(progress = { progress }, modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+        } else {
+            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+        }
     }
 }
 

@@ -68,6 +68,10 @@ dependencies {
     implementation("org.maplibre.gl:android-sdk:13.7.1")
     // On-device Gemini Nano through Android AICore. Optional at runtime: see data/OnDeviceAi.kt.
     implementation("com.google.mlkit:genai-prompt:1.0.0-beta5")
+    // Barcode scanning on the Add screen (BarcodeScanner.kt): Google's code scanner, drawn by Play
+    // services, so no camera permission. Newest stable as of Nov 2026 (16.1.0); base (newest stable) for ModuleInstallClient.
+    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
+    implementation("com.google.android.gms:play-services-base:18.11.1")
     // Home-screen widget (widget/). Newest stable Glance; 1.3.0 is still alpha.
     implementation("androidx.glance:glance-appwidget:1.2.0")
     implementation("androidx.glance:glance-material3:1.2.0")

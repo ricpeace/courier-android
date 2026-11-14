@@ -33,6 +33,8 @@ object CarrierDetector {
         Rule(Regex("^\\d{14}$"), "dpduk"),
         Rule(Regex("^\\d{15}$"), "dpduk", "fedex"),
         Rule(Regex("^\\d{12}$"), "fedex"),
+        // A GS1 SSCC with DHL's company prefix (DHL Paket labels): before the generic 20-digit rule.
+        Rule(Regex("^00340434\\d{12}$"), "dhl", "dp"),
         Rule(Regex("^\\d{20}$|^\\d{22}$"), "fedex"),
     )
 

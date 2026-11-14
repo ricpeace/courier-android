@@ -39,6 +39,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ricmakepeace.courier.MainViewModel
+import com.ricmakepeace.courier.Shortcuts
+import com.ricmakepeace.courier.data.AppShortcut
 import com.ricmakepeace.courier.data.RefreshPlanner
 import java.time.LocalDateTime
 
@@ -92,6 +94,13 @@ fun CourierApp(vm: MainViewModel) {
             vm.clearAiSuggestion()
         }
     }
+    // Leaving the Add screen (cancel, back, added) stops waiting for the barcode scanner. Only a
+    // change away from Add counts: a shortcut may start the scanner before Add is first shown.
+    var previousRoute by remember { mutableStateOf(route) }
+    LaunchedEffect(route) {
+        if (previousRoute == ADD && route != ADD) vm.cancelScan()
+        previousRoute = route
+    }
     // Every screen goes back to the list. With predictive back (enableOnBackInvokedCallback) this
     // callback is only registered off the list, so on the list the system shows its back-to-home preview.
     BackHandler(enabled = route != LIST) { route = LIST }
@@ -122,6 +131,8 @@ fun CourierApp(vm: MainViewModel) {
                     aiSuggestion = aiSuggestion,
                     onAskAi = { vm.enhanceFromText(it) },
                     onAiDone = vm::clearAiSuggestion,
+                    scanner = state.scanner,
+                    onScan = vm::scanBarcode,
                     onCancel = { route = LIST },
                     onRetryCarriers = { vm.loadCarriers(force = true) },
                     onSubmit = { vm.addDelivery(it) { route = LIST } },
@@ -174,7 +185,7 @@ fun CourierApp(vm: MainViewModel) {
                 else -> DeliveryListScreen(
                     state = state,
                     onOpen = { route = DETAIL + it.id },
-                    onAdd = { route = ADD },
+                    onAdd = { Shortcuts.reportUsed(context, AppShortcut.ADD); route = ADD },
                     onSettings = { route = SETTINGS },
                     onRefresh = { vm.refresh(userInitiated = true) },
                 )

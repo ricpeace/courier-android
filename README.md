@@ -13,6 +13,12 @@ official API (Premium). Same account as Parcel on your Mac and iPhone, so everyt
 - Full tracking history per package
 - Add a delivery (tracking number + carrier, postcode/email where the carrier needs it); the carrier is
   guessed from the tracking number's format, and you can pick a different one
+- Scan a label's barcode to fill in the tracking number (the button in the tracking number field).
+  Uses Google's code scanner, so Courier needs no camera permission; the scanner downloads through
+  Google Play services the first time if it isn't on the phone yet. Label barcodes that hold more
+  than the number (USPS's ZIP prefix, FedEx's 34-digit barcode, DPD's routing data, Royal Mail's
+  Mailmark) are cut down to it; a QR code with a link or message is read like a shared email
+- Long-press the app icon for "Add delivery" and "Scan barcode" shortcuts (only while connected to Parcel)
 - Notifications when a delivery changes: choose every update, status changes or key moments only;
   separate sound settings for key moments, problems and other updates; quiet hours (no background
   checks until they end); mute a delivery
@@ -32,6 +38,17 @@ official API (Premium). Same account as Parcel on your Mac and iPhone, so everyt
   it the app behaves exactly the same
 
 Editing, renaming and deleting aren't in Parcel's API: use the Mac app or web.parcelapp.net.
+
+## Privacy: barcode scanning
+Barcode scanning uses Google's code scanner, which runs in Google Play services. Google says all of
+the scanner's image processing happens on the phone and that Google doesn't store the images or the
+results; Courier only gets back the code that was scanned
+([code scanner docs](https://developers.google.com/ml-kit/vision/barcode-scanning/code-scanner)).
+The scanner is part of Google's ML Kit, as is the optional on-device AI. ML Kit's terms say its
+features process their input on the phone and don't send that input or their results to Google,
+but they do send Google metrics about how the features perform and are used (to measure
+performance, debug, maintain and improve them), and they may contact Google's servers for things
+like bug fixes and updated models ([ML Kit terms](https://developers.google.com/ml-kit/terms)).
 
 ## Parcel's limits (built into the app)
 - 20 refreshes an hour — the app stops itself before going over and keeps some spare for pull-to-refresh
