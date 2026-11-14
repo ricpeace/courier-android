@@ -13,9 +13,18 @@ import androidx.compose.ui.platform.LocalContext
 import com.ricmakepeace.courier.data.CourierDarkColors
 import com.ricmakepeace.courier.data.CourierLightColors
 import com.ricmakepeace.courier.data.DeliveryStatus
+import com.ricmakepeace.courier.data.tone
 
 /** The status's accent colour, defined once on [DeliveryStatus] so notifications use the same one. */
 val DeliveryStatus.color: Color get() = Color(colorArgb)
+
+/**
+ * The status's colour for text on Courier's cards. [color] is too pale for text there (Delivered
+ * green is 1.9:1 on a light card, WCAG asks 4.5:1), so text takes the same hue's darker tone in
+ * light mode and lighter tone in dark mode: the widget's tones, checked in StatusTonesTest.
+ */
+val DeliveryStatus.textColor: Color
+    @Composable get() = tone.let { Color(if (isSystemInDarkTheme()) it.contentDark else it.contentLight) }
 
 /**
  * Material 3 with the standard type and shape scales. Colours come from the wallpaper on Android 12

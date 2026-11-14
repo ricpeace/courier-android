@@ -1,6 +1,8 @@
 package com.ricmakepeace.courier.ui
 
 import android.graphics.RectF
+import android.view.View
+import android.view.ViewGroup
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -46,6 +48,11 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
@@ -165,7 +172,8 @@ fun DeliveryMapCard(delivery: Delivery, stops: List<RouteStop>) {
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .clickable(onClickLabel = "Open map full screen") { fullScreen = true },
+                        .semantics { contentDescription = "Map of the route" }
+                        .clickable(onClickLabel = "Open map full screen", role = Role.Button) { fullScreen = true },
                 )
                 // A plain Box, not a Surface: a Surface swallows taps, and a tap on this badge
                 // must fall through to the overlay above and open the full-screen map.
@@ -212,7 +220,7 @@ private fun FullScreenMap(delivery: Delivery, stops: List<RouteStop>, accent: Co
                 )
             }
             StopCard(
-                controller, stops, accent, delivery.status.label,
+                controller, stops, delivery.status.textColor, delivery.status.label,
                 Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp),
             )
         }
@@ -224,7 +232,8 @@ private fun FullScreenMap(delivery: Delivery, stops: List<RouteStop>, accent: Co
 private fun StopCard(
     controller: RouteMapController,
     stops: List<RouteStop>,
-    accent: Color,
+    /** The latest stop's name colour: the status's text tone, readable on the card. */
+    latestColor: Color,
     statusLabel: String,
     modifier: Modifier = Modifier,
 ) {
@@ -244,11 +253,17 @@ private fun StopCard(
         if (multiStop) StepButton(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Previous stop", selected > 0) {
             controller.select(selected - 1, move = true)
         }
-        Column(Modifier.weight(1f).padding(horizontal = if (multiStop) 4.dp else 12.dp, vertical = 4.dp)) {
+        Column(
+            Modifier
+                .weight(1f)
+                .padding(horizontal = if (multiStop) 4.dp else 12.dp, vertical = 4.dp)
+                // Read as one, and read out when ‹ › or a tapped pin changes the stop.
+                .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        ) {
             Text(
                 stop.location,
                 style = MaterialTheme.typography.titleMedium,
-                color = if (selected == stops.lastIndex) accent else MaterialTheme.colorScheme.onSurface,
+                color = if (selected == stops.lastIndex) latestColor else MaterialTheme.colorScheme.onSurface,
             )
             Text(
                 listOfNotNull(
@@ -372,7 +387,18 @@ private fun RouteMap(
     val mapView = remember {
         MapLibre.getInstance(context)
         // Texture mode so the map clips to the rounded card and slides with screen transitions.
-        MapView(context, MapLibreMapOptions.createFromAttributes(context).textureMode(true)).apply { onCreate(null) }
+        MapView(context, MapLibreMapOptions.createFromAttributes(context).textureMode(true)).apply {
+            onCreate(null)
+            if (!interactive) {
+                // The preview is a picture under a tappable overlay. TalkBack and the keyboard should
+                // land on the overlay, not on MapLibre's own view ("drag with two fingers", which
+                // does nothing here) or its attribution button (reachable on the full-screen map).
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                isFocusable = false
+                isFocusableInTouchMode = false
+                descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+            }
+        }
     }
     MapLifecycle(mapView, paused)
     if (controller != null) DisposableEffect(mapView) { onDispose { controller.detach() } }

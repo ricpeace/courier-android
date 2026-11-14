@@ -40,6 +40,30 @@ class StatusTonesTest {
         assertTrue(contrast(CourierDarkColors.onSurfaceVariant.toArgb(), 0xFF1D1F28.toInt()) >= 4.5)
     }
 
+    // The app uses the same tones as text (ui/Theme.kt, DeliveryStatus.textColor): the list's days
+    // number on a card (surfaceContainer) and the latest stop's name on the map's stop card
+    // (surfaceContainerHigh). Fallback schemes, plus greys at the wallpaper schemes' tones for those
+    // roles (94 and 92 light, 12 and 17 dark): any hue at a tone has the same luminance.
+    private val appCardsLight = listOf(CourierLightColors.surfaceContainer, CourierLightColors.surfaceContainerHigh)
+        .map { it.toArgb() } + listOf(0xFFEEEEEE, 0xFFE8E8E8).map { it.toInt() }
+    private val appCardsDark = listOf(CourierDarkColors.surfaceContainer, CourierDarkColors.surfaceContainerHigh)
+        .map { it.toArgb() } + listOf(0xFF1F1F1F, 0xFF2A2A2A).map { it.toInt() }
+
+    @Test fun statusTextIsReadableOnTheAppsCards() {
+        for (status in DeliveryStatus.entries) {
+            val t = status.tone
+            for (bg in appCardsLight) assertTrue("$status light", contrast(t.contentLight, bg) >= 4.5)
+            for (bg in appCardsDark) assertTrue("$status dark", contrast(t.contentDark, bg) >= 4.5)
+        }
+    }
+
+    @Test fun accentColoursAreTooPaleForText() {
+        // Why the app doesn't write text in DeliveryStatus.colorArgb: several fail 4.5:1 on a light card.
+        val card = CourierLightColors.surfaceContainer.toArgb()
+        assertTrue(contrast(DeliveryStatus.DELIVERED.colorArgb, card) < 4.5)
+        assertTrue(contrast(DeliveryStatus.OUT_FOR_DELIVERY.colorArgb, card) < 4.5)
+    }
+
     @Test fun iconsStandOutOnTheirCircle() {
         for (status in DeliveryStatus.entries) {
             val t = status.tone

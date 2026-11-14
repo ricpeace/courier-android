@@ -61,6 +61,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -329,8 +331,16 @@ private fun PaneLayout(
     val divider = MaterialTheme.colorScheme.outlineVariant
     val slots = listOf(
         @Composable {
-            // Each pane only gets the window insets on its own outer edges.
-            if (twoPane) Box(Modifier.consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.End))) { list() }
+            // Each pane only gets the window insets on its own outer edges. Each pane is also one
+            // traversal group, so TalkBack reads the whole list, then the second pane, rather than
+            // weaving between the two by height.
+            if (twoPane) {
+                Box(
+                    Modifier
+                        .consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.End))
+                        .semantics { isTraversalGroup = true },
+                ) { list() }
+            }
         },
         // Takes the gap's width: 1 dp, or a hinge's own width (usually none) when split at one.
         @Composable { if (twoPane) Box(Modifier.background(divider)) },
@@ -338,6 +348,7 @@ private fun PaneLayout(
             Box(
                 Modifier
                     .clipToBounds()
+                    .semantics { isTraversalGroup = true }
                     .then(
                         if (twoPane) Modifier.consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Start))
                         else Modifier,

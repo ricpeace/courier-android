@@ -53,6 +53,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -226,7 +228,8 @@ fun DeliveryDetailScreen(
 @Composable
 private fun Header(d: Delivery, carrier: String, onCopy: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-        Text(d.description, style = MaterialTheme.typography.headlineSmall)
+        // The screen's title in all but name (the bar shows it only once this scrolls away).
+        Text(d.description, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
         val sub = Dates.expectedText(d).takeIf { d.status != DeliveryStatus.DELIVERED }
         if (sub != null) {
             Text(
@@ -280,6 +283,8 @@ private fun TimelineRow(event: DeliveryEvent, isFirst: Boolean, isLast: Boolean,
     val dot = MaterialTheme.colorScheme.outline
     Row(
         Modifier
+            // One TalkBack stop per update (date, place, what happened), not three or four.
+            .semantics(mergeDescendants = true) {}
             .fillMaxWidth()
             .height(IntrinsicSize.Min)
             .padding(start = 16.dp, end = 16.dp, top = if (isFirst) 8.dp else 0.dp, bottom = if (isLast) 8.dp else 0.dp),

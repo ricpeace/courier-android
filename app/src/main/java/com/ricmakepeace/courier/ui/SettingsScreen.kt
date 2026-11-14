@@ -24,6 +24,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -110,7 +112,7 @@ fun SettingsScreen(
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
         topBar = {
             TopAppBar(
-                title = { Text("Settings") },
+                title = { Text("Settings", Modifier.semantics { heading() }) },
                 navigationIcon = { BackButton(onBack) },
                 scrollBehavior = scroll,
             )
@@ -276,7 +278,8 @@ private fun LinkRow(
             headlineColor = if (destructive) MaterialTheme.colorScheme.error else Color.Unspecified,
             leading = icon?.let { { Icon(it, null) } },
             trailing = if (external) {
-                { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                // Says what the icon shows: this leaves Courier (a browser, or Android's settings).
+                { Icon(Icons.AutoMirrored.Rounded.OpenInNew, "Opens in another app", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
             } else null,
         )
     }

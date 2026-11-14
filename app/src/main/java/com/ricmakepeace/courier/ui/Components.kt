@@ -37,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -179,7 +180,8 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier) {
         text,
         style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.primary,
-        modifier = modifier.padding(start = 32.dp, end = 32.dp, top = 24.dp, bottom = 8.dp),
+        // It looks like a heading, so TalkBack users can jump between sections by heading too.
+        modifier = modifier.padding(start = 32.dp, end = 32.dp, top = 24.dp, bottom = 8.dp).semantics { heading() },
     )
 }
 
@@ -259,7 +261,8 @@ fun ListRow(
         trailingContent = trailing,
         colors = cardListItemColors(),
         // On the list item itself, so its text and the click are a single accessibility node.
-        modifier = if (onClick != null) modifier.clickable(enabled = enabled, onClick = onClick) else modifier,
+        // Role.Button so TalkBack says what a double tap does, not just "double tap to activate".
+        modifier = if (onClick != null) modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick) else modifier,
     )
 }
 
@@ -277,7 +280,15 @@ fun SwitchListRow(
     ListRow(
         headline = headline,
         supporting = supporting,
-        trailing = { Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled) },
+        trailing = {
+            // The switch is its own TalkBack stop (only it toggles), so it needs the row's name, or it's just "On, switch".
+            Switch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                enabled = enabled,
+                modifier = Modifier.semantics { contentDescription = headline },
+            )
+        },
         onClick = onClick,
         modifier = modifier,
     )

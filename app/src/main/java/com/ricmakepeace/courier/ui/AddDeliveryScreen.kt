@@ -30,7 +30,12 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import kotlin.math.roundToInt
 import androidx.compose.material3.MaterialTheme
@@ -182,7 +187,7 @@ fun AddDeliveryScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Add delivery") },
+                title = { Text("Add delivery", Modifier.semantics { heading() }) },
                 navigationIcon = { CloseButton(onCancel, label = "Cancel") },
                 actions = {
                     Button(
@@ -192,7 +197,11 @@ fun AddDeliveryScreen(
                     ) {
                         if (adding) {
                             CircularProgressIndicator(
-                                Modifier.size(18.dp),
+                                // The spinner replaces "Add": it names the button meanwhile and is read out.
+                                Modifier.size(18.dp).semantics {
+                                    contentDescription = "Adding"
+                                    liveRegion = LiveRegionMode.Polite
+                                },
                                 strokeWidth = 2.dp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -295,7 +304,8 @@ fun AddDeliveryScreen(
                             label = { Text(if (carrier.requiresPostcode) "Postcode" else "Postcode (optional)") },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
-                            modifier = Modifier.fillMaxWidth(),
+                            // Lets autofill offer the user's own postcode.
+                            modifier = Modifier.fillMaxWidth().semantics { contentType = ContentType.PostalCode },
                         )
                     }
                     if (carrier.showsEmail) {
@@ -305,7 +315,10 @@ fun AddDeliveryScreen(
                             label = { Text(if (carrier.requiresEmail) "Order email" else "Order email (optional)") },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                            modifier = Modifier.fillMaxWidth().padding(top = if (carrier.showsPostcode) 8.dp else 0.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = if (carrier.showsPostcode) 8.dp else 0.dp)
+                                .semantics { contentType = ContentType.EmailAddress },
                         )
                     }
                 }
@@ -350,7 +363,11 @@ private fun ScanButton(scanner: ScanPhase, onScan: () -> Unit) {
     Box(
         Modifier
             .minimumInteractiveComponentSize()
-            .semantics { contentDescription = "Getting the barcode scanner ready" },
+            .semantics {
+                contentDescription = "Getting the barcode scanner ready"
+                // Takes the place of the button just tapped, so say what's happening.
+                liveRegion = LiveRegionMode.Polite
+            },
         contentAlignment = Alignment.Center,
     ) {
         val progress = (scanner as? ScanPhase.Downloading)?.progress
@@ -395,7 +412,7 @@ private fun CarrierPicker(
         Scaffold(
             topBar = {
                 TopAppBar(
-                    title = { Text("Choose carrier") },
+                    title = { Text("Choose carrier", Modifier.semantics { heading() }) },
                     navigationIcon = { CloseButton(onDismiss, label = "Cancel") },
                 )
             },
@@ -426,7 +443,11 @@ private fun CarrierPicker(
                         focusedIndicatorColor = Color.Transparent,
                         unfocusedIndicatorColor = Color.Transparent,
                     ),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    // The placeholder goes once something is typed; this name stays.
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .semantics { contentDescription = "Search carriers" },
                 )
                 val showSuggested = query.isBlank() && suggested.isNotEmpty()
                 LazyColumn(

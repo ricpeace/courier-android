@@ -41,6 +41,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.graphics.Color
@@ -128,7 +131,11 @@ fun DeliveryListScreen(
                             Dates.updatedAgo(state.lastUpdated),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 16.dp),
+                            modifier = Modifier.padding(horizontal = 16.dp).semantics {
+                                // Pull to refresh is a drag gesture; TalkBack and Switch Access users
+                                // can ask for a refresh from here, next to when it last happened.
+                                customActions = listOf(CustomAccessibilityAction("Refresh") { onRefresh(); true })
+                            },
                         )
                     }
                 }
@@ -203,7 +210,7 @@ private fun DeliveryRow(d: Delivery, shortTexts: Map<String, String>, selected: 
             }
         },
         leadingContent = { StatusIcon(d.status) },
-        trailingContent = days?.let { { DaysBadge(it, d.status) } },
+        trailingContent = days?.let { { DaysBadge(it, d.status, selected) } },
         colors = if (selected) {
             ListItemDefaults.colors(
                 containerColor = Color.Transparent,
@@ -213,7 +220,7 @@ private fun DeliveryRow(d: Delivery, shortTexts: Map<String, String>, selected: 
         } else cardListItemColors(),
         // On the list item itself, so its text and the click are a single accessibility node.
         modifier = Modifier
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             // Only when true: "not selected" on every row of a phone's list would just be noise.
             .then(if (selected) Modifier.semantics { this.selected = true } else Modifier),
     )
@@ -221,12 +228,15 @@ private fun DeliveryRow(d: Delivery, shortTexts: Map<String, String>, selected: 
 
 /** The big "days to go" number at the end of each active delivery. */
 @Composable
-private fun DaysBadge(days: Long, status: DeliveryStatus) {
+private fun DaysBadge(days: Long, status: DeliveryStatus, selected: Boolean) {
+    // The status's text tone, not its accent, which fails contrast on the card. The selected row's
+    // tint is too mid-toned for any status colour, so there it takes the row's own text colour.
+    val color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else status.textColor
     Column(Modifier.widthIn(min = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         if (days == 0L) {
-            Text("Today", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = status.color)
+            Text("Today", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = color)
         } else {
-            Text("$days", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = status.color)
+            Text("$days", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = color)
             Text(
                 if (days == 1L) "day" else "days",
                 style = MaterialTheme.typography.labelSmall,
@@ -240,7 +250,7 @@ private fun DaysBadge(days: Long, status: DeliveryStatus) {
 private fun ConnectCard(onSettings: () -> Unit) {
     val uri = LocalUriHandler.current
     TonalCard(Modifier.padding(top = 16.dp)) {
-        Text("Connect your Parcel account", style = MaterialTheme.typography.titleLarge)
+        Text("Connect your Parcel account", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
         Text(
             "This app shows the same deliveries as Parcel on your Mac and iPhone. " +
                 "It needs a Parcel Premium subscription, so if you don't have one yet, " +
