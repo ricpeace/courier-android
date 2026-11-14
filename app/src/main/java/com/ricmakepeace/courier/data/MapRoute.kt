@@ -31,7 +31,6 @@ object MapRoute {
      * The code says the place is in the UK, which the geocoder needs for a name like "Langley".
      */
     private val TRAILING_CODE = Regex("\\s+(?:AMC|AMU|HWDC|IMC|MC|NDC|PDO|RDC|WDC|DO)$")
-    private val SPACES = Regex("\\s+")
     private const val IN_UK = ", United Kingdom"
 
     /**
@@ -42,7 +41,7 @@ object MapRoute {
      * Falls back to the tidied text if nothing would be left.
      */
     fun cleanLocationQuery(raw: String): String {
-        val tidy = raw.replace(SPACES, " ").trim()
+        val tidy = raw.squashSpaces().trim()
         var s = tidy
         while (true) {
             val next = s.replace(TRAILING_NOTE, "").replaceFirst(SITE_PREFIX, "").replace(TRAILING_CODE, IN_UK).trim()

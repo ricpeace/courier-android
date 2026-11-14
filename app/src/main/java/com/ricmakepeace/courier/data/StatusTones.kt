@@ -14,7 +14,11 @@ data class StatusTone(
     val containerLight: Int,
     val contentDark: Int,
     val containerDark: Int,
-)
+) {
+    fun content(dark: Boolean): Int = if (dark) contentDark else contentLight
+
+    fun container(dark: Boolean): Int = if (dark) containerDark else containerLight
+}
 
 private val ORANGE = StatusTone(0xFF8A4B00.toInt(), 0xFFFFE2C2.toInt(), 0xFFFFB86E.toInt(), 0xFF693C00.toInt())
 private val PURPLE = StatusTone(0xFF7A2AA6.toInt(), 0xFFF3DAFF.toInt(), 0xFFE4B4FF.toInt(), 0xFF5F1388.toInt())

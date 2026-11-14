@@ -57,6 +57,7 @@ import com.ricmakepeace.courier.UiState
 import com.ricmakepeace.courier.data.Dates
 import com.ricmakepeace.courier.data.Delivery
 import com.ricmakepeace.courier.data.DeliveryStatus
+import java.time.LocalDate
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -73,10 +74,13 @@ fun DeliveryListScreen(
     /** Reports scrolling, so the next list (after a fold or unfold) opens at the same place. */
     onScrolled: (index: Int, offset: Int) -> Unit = { _, _ -> },
 ) {
-    val (active, delivered) = remember(state.visibleDeliveries) {
-        val (done, open) = state.visibleDeliveries.partition { it.status == DeliveryStatus.DELIVERED }
+    // The dates are worked out once per delivery, not on every comparison or row redraw; today's
+    // date is a key so they move on at midnight, as the rows' own text did.
+    val today = LocalDate.now()
+    val (active, delivered) = remember(state.visibleDeliveries, today) {
+        val (done, open) = state.visibleDeliveries.map { ListEntry(it, today) }.partition { it.delivery.status == DeliveryStatus.DELIVERED }
         // Soonest first; deliveries without a date keep Parcel's order at the end.
-        open.sortedBy { Dates.daysUntil(it) ?: Long.MAX_VALUE } to done
+        open.sortedBy { it.daysUntil ?: Long.MAX_VALUE } to done
     }
     // As on the detail screen, the title is a heading at the top of the list, level with a parcel's
     // name there; the bar shows it only once that heading has scrolled away.
@@ -156,9 +160,15 @@ fun DeliveryListScreen(
     }
 }
 
+/** A delivery with the dates its row shows, worked out once. */
+private class ListEntry(val delivery: Delivery, today: LocalDate) {
+    val daysUntil: Long? = Dates.daysUntil(delivery, today)
+    val whenText: String? = deliveryWhen(delivery)
+}
+
 private fun LazyListScope.deliverySection(
     title: String,
-    items: List<Delivery>,
+    items: List<ListEntry>,
     shortTexts: Map<String, String>,
     selectedId: String?,
     onOpen: (Delivery) -> Unit,
@@ -170,19 +180,20 @@ private fun LazyListScope.deliverySection(
     // Keyed by delivery, not position, so rows keep their identity when the order changes.
     // A repeated id (not expected from Parcel) gets a suffix instead of crashing the list.
     val seen = HashMap<String, Int>()
-    val keys = items.map { d ->
+    val keys = items.map { entry ->
+        val d = entry.delivery
         val n = (seen[d.id] ?: 0) + 1
         seen[d.id] = n
         if (n == 1) "$title-${d.id}" else "$title-${d.id}#$n"
     }
-    itemsIndexed(items, key = { i, _ -> keys[i] }) { i, d ->
-        val selected = d.id == selectedId
+    itemsIndexed(items, key = { i, _ -> keys[i] }) { i, entry ->
+        val selected = entry.delivery.id == selectedId
         GroupCard(
             index = i,
             count = items.size,
             color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
         ) {
-            DeliveryRow(d, shortTexts, selected, onClick = { onOpen(d) })
+            DeliveryRow(entry, shortTexts, selected, onClick = { onOpen(entry.delivery) })
         }
     }
 }
@@ -192,8 +203,9 @@ private fun LazyListScope.deliverySection(
  * update that won't fit shows its AI-shortened version, if there is one ([shortTexts]).
  */
 @Composable
-private fun DeliveryRow(d: Delivery, shortTexts: Map<String, String>, selected: Boolean, onClick: () -> Unit) {
-    val days = Dates.daysUntil(d)?.takeIf { it >= 0 }
+private fun DeliveryRow(entry: ListEntry, shortTexts: Map<String, String>, selected: Boolean, onClick: () -> Unit) {
+    val d = entry.delivery
+    val days = entry.daysUntil?.takeIf { it >= 0 }
     val onCard = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface
     val interaction = remember { MutableInteractionSource() }
     ListItem(
@@ -202,7 +214,7 @@ private fun DeliveryRow(d: Delivery, shortTexts: Map<String, String>, selected: 
             Column {
                 val update = d.latestEvent?.text?.takeIf { it.isNotBlank() } ?: d.status.label
                 FittingText(update, shortTexts[update], maxLines = 2)
-                deliveryWhen(d)?.let {
+                entry.whenText?.let {
                     Text(
                         it,
                         color = onCard,

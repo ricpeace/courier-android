@@ -106,7 +106,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _state = MutableStateFlow(
         UiState(
-            hasKey = repo.apiKey != null,
+            hasKey = keySaved,
             lastUpdated = repo.lastUpdated,
             notificationsEnabled = repo.notificationsEnabled,
             refreshSettings = repo.refreshSettings,
@@ -130,6 +130,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val addPrefill = _addPrefill.asStateFlow()
 
     private val ai = OnDeviceAi.get(repo)
+
+    /** Whether an API key is saved: what [UiState.hasKey] and the connected-only extras follow. */
+    private val keySaved: Boolean get() = repo.apiKey != null
 
     /** Extra details the on-device AI found in shared or copied text, for the Add screen to fill in gently. */
     private val _aiSuggestion = MutableStateFlow<ExtractedDelivery?>(null)
@@ -174,7 +177,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * first scan rarely has to wait for a download.
      */
     private fun syncConnectedExtras() {
-        val connected = repo.apiKey != null
+        val connected = keySaved
         val app = getApplication<Application>()
         viewModelScope.launch { Shortcuts.sync(app, connected) }
         if (connected) barcodeScanner.installLater()
@@ -264,17 +267,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val updatedBefore = repo.lastUpdated
         refreshJob = viewModelScope.launch {
             try {
-                // A pull during an automatic refresh waits for it rather than spending a second read.
-                running?.join()
-                if (running == null || repo.lastUpdated == updatedBefore) {
-                    repo.refresh(force = userInitiated)?.let(::showResult)
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: ApiException) {
-                if (userInitiated || !e.rateLimited) _messages.send(e.message ?: "Couldn't refresh.")
-            } catch (e: Exception) {
-                if (userInitiated) _messages.send("Couldn't refresh. Try again in a moment.")
+                reportingFailures(
+                    block = {
+                        // A pull during an automatic refresh waits for it rather than spending a second read.
+                        running?.join()
+                        if (running == null || repo.lastUpdated == updatedBefore) {
+                            repo.refresh(force = userInitiated)?.let(::showResult)
+                        }
+                    },
+                    message = { e ->
+                        when {
+                            e is ApiException -> if (userInitiated || !e.rateLimited) e.message ?: "Couldn't refresh." else null
+                            userInitiated -> "Couldn't refresh. Try again in a moment."
+                            else -> null
+                        }
+                    },
+                )
             } finally {
                 // Only the latest request turns the spinner off.
                 if (generation == refreshGeneration) _state.update { it.copy(refreshing = false) }
@@ -321,8 +329,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             refreshJob?.cancelAndJoin() // a refresh with the old key must not land afterwards
             val changed = repo.replaceApiKey(key)
             _state.update {
-                if (changed) it.copy(hasKey = repo.apiKey != null, deliveries = emptyList(), cacheLoaded = true, lastUpdated = 0)
-                else it.copy(hasKey = repo.apiKey != null)
+                if (changed) it.copy(hasKey = keySaved, deliveries = emptyList(), cacheLoaded = true, lastUpdated = 0)
+                else it.copy(hasKey = keySaved)
             }
             updateWidget()
             syncBackgroundWork()
@@ -362,27 +370,38 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             _state.update { it.copy(adding = true) }
             try {
-                repo.addDelivery(delivery)
-                onSuccess()
-                _messages.send("Added. Tracking details appear once Parcel checks the carrier.")
-                // Pick up the new entry if the hourly budget allows; stay quiet if not.
-                try {
-                    repo.refresh(force = true)?.let(::showResult)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    // The delivery is added; the list catches up at the next refresh.
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: ApiException) {
-                _messages.send(e.message ?: "Couldn't add the delivery.")
-            } catch (e: Exception) {
-                _messages.send("Couldn't add the delivery. Try again in a moment.")
+                reportingFailures(
+                    block = {
+                        repo.addDelivery(delivery)
+                        onSuccess()
+                        _messages.send("Added. Tracking details appear once Parcel checks the carrier.")
+                        // Pick up the new entry if the hourly budget allows; stay quiet if not: the
+                        // delivery is added, and the list catches up at the next refresh.
+                        reportingFailures(block = { repo.refresh(force = true)?.let(::showResult) }, message = { null })
+                    },
+                    message = { e ->
+                        if (e is ApiException) e.message ?: "Couldn't add the delivery."
+                        else "Couldn't add the delivery. Try again in a moment."
+                    },
+                )
             } finally {
                 _state.update { it.copy(adding = false) }
                 syncQuotaState()
             }
+        }
+    }
+
+    /**
+     * Runs [block]; if it fails, shows the snackbar [message] gives for the failure (none for null).
+     * Cancellation always passes through, so a cancelled job stops rather than reporting an error.
+     */
+    private suspend inline fun reportingFailures(block: () -> Unit, message: (Exception) -> String?) {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            message(e)?.let { _messages.send(it) }
         }
     }
 
@@ -459,11 +478,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     private fun onScanned(text: String, kind: BarcodeKind) {
         val scanned = BarcodeParser.parse(text, kind, _state.value.carriers)
-        scanned.match?.let { _addPrefill.value = it }
-        val noNumber = "No tracking number in that barcode"
-        val asking = scanned.text != null &&
-            enhanceFromText(scanned.text, messageIfNoNumber = if (scanned.match == null) noNumber else null)
-        if (scanned.match == null && !asking) showMessage(noNumber)
+        prefillAdd(scanned.match, scanned.text, noNumber = "No tracking number in that barcode", openEmpty = false)
     }
 
     fun consumeOpenRequest() {
@@ -476,10 +491,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun onSharedText(text: String) {
         val match = CarrierDetector.extractFromText(text, _state.value.carriers)
-        _addPrefill.value = match ?: TrackingMatch("", null)
-        val noNumber = "Couldn't find a tracking number in that. Type or paste it in."
-        // If the AI might still find one, say so only once it has had its go.
-        val asking = enhanceFromText(text, messageIfNoNumber = if (match == null) noNumber else null)
+        prefillAdd(match, text, noNumber = "Couldn't find a tracking number in that. Type or paste it in.", openEmpty = true)
+    }
+
+    /**
+     * Fills the Add screen with [match], or with nothing when there's none and [openEmpty] (else
+     * the screen is left as it is). Then lets the on-device AI, if on, read [text] for more; with no
+     * number found, [noNumber] is shown, once the AI has had its go if it's asked.
+     */
+    private fun prefillAdd(match: TrackingMatch?, text: String?, noNumber: String, openEmpty: Boolean) {
+        (match ?: TrackingMatch("", null).takeIf { openEmpty })?.let { _addPrefill.value = it }
+        val asking = text != null && enhanceFromText(text, messageIfNoNumber = if (match == null) noNumber else null)
         if (match == null && !asking) showMessage(noNumber)
     }
 
@@ -594,7 +616,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun syncBackgroundWork() {
         val ctx = getApplication<Application>()
         viewModelScope.launch {
-            if (repo.apiKey != null && repo.notificationsEnabled) RefreshWorker.schedule(ctx)
+            if (keySaved && repo.notificationsEnabled) RefreshWorker.schedule(ctx)
             else RefreshWorker.cancel(ctx)
             _state.update { it.copy(nextCheckAt = repo.nextCheckAt) }
         }

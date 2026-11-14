@@ -13,16 +13,6 @@ import java.io.File
 internal fun readDeliveriesFile(file: File): List<Delivery>? =
     if (!file.exists()) null else runCatching { parseDeliveries(file.readText()) }.getOrNull()
 
-/** Writes via a temporary file so a crash mid-write never leaves a half-written file. Call off the main thread. */
-internal fun writeFileAtomically(target: File, text: String) {
-    val tmp = File(target.parentFile, target.name + ".tmp")
-    tmp.writeText(text)
-    if (!tmp.renameTo(target)) {
-        target.writeText(text)
-        tmp.delete()
-    }
-}
-
 data class RefreshResult(val previous: List<Delivery>?, val current: List<Delivery>)
 
 /**
@@ -42,6 +32,18 @@ class DeliveryRepository internal constructor(
     private val deliveriesFile = File(filesDir, "deliveries.json")
     private val carriersFile = File(filesDir, "carriers.json")
     private val mutex = Mutex()
+
+    /**
+     * The saved list as last read or written, so the app, the widget and the background check
+     * don't each read and parse the file again. Safe because every write and delete of
+     * [deliveriesFile] goes through this object, the only one in the app's only process (see [get]).
+     * Null when not known yet; [Saved.list] is null when there's no saved list.
+     */
+    @Volatile private var saved: Saved? = null
+    private class Saved(val list: List<Delivery>?)
+    private val savedLock = Any()
+
+    private fun setSaved(value: Saved?) = synchronized(savedLock) { saved = value }
 
     var apiKey: String?
         get() = prefs.getString(KEY_API, null)?.takeIf { it.isNotBlank() }
@@ -145,7 +147,15 @@ class DeliveryRepository internal constructor(
         return ((oldest + HOUR - clock.nowMillis()) / 60_000 + 1).coerceAtLeast(1)
     }
 
-    suspend fun cachedDeliveries(): List<Delivery>? = withContext(Dispatchers.IO) { readDeliveriesFile(deliveriesFile) }
+    suspend fun cachedDeliveries(): List<Delivery>? {
+        saved?.let { return it.list }
+        return withContext(Dispatchers.IO) {
+            // Under the lock, so a read that started before a write can't put the older list back afterwards.
+            synchronized(savedLock) {
+                saved ?: Saved(readDeliveriesFile(deliveriesFile)).also { saved = it }
+            }.list
+        }
+    }
 
     /**
      * @param force ignore [minAgeMs] (pull to refresh).
@@ -188,7 +198,10 @@ class DeliveryRepository internal constructor(
                     throw e
                 }
                 val current = parseDeliveries(json)
-                writeFileAtomically(deliveriesFile, json)
+                val written = runCatching { writeFileAtomically(deliveriesFile, json) }
+                // A failed write could leave anything in the file, so the next read goes back to it.
+                setSaved(if (written.isSuccess) Saved(current) else null)
+                written.getOrThrow()
                 prefs.edit { putLong(KEY_LAST_UPDATED, clock.nowMillis()) }
                 // Forget mutes and dismissed live cards for parcels that have left Parcel's list.
                 pruneNotificationState(current.mapTo(HashSet()) { it.id })
@@ -213,6 +226,8 @@ class DeliveryRepository internal constructor(
 
     private fun clearDeliveries() {
         deliveriesFile.delete()
+        // Read again next time rather than assume the delete worked.
+        setSaved(null)
         // A different key has its own budget, so a cooldown for the old one doesn't apply.
         prefs.edit { remove(KEY_LAST_UPDATED); remove(KEY_LAST_ATTEMPT); remove(KEY_RATE_LIMITED_UNTIL) }
     }

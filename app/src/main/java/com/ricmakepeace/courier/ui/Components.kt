@@ -38,6 +38,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -73,6 +74,12 @@ import com.ricmakepeace.courier.data.Delivery
 import com.ricmakepeace.courier.data.DeliveryStatus
 import com.ricmakepeace.courier.data.icon
 import com.ricmakepeace.courier.data.spokenText
+
+/**
+ * True when screens open beside the list (a tablet or an unfolded foldable), set once by
+ * [CourierApp]. Screens use it only to cap their width (see [FormMaxWidth], [ReadingMaxWidth]).
+ */
+internal val LocalTwoPane = compositionLocalOf { false }
 
 /**
  * Widest a form (Add, Settings) gets beside the list: past this, lines get hard to follow and fields

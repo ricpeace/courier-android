@@ -50,10 +50,13 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -141,8 +144,7 @@ fun CourierApp(vm: MainViewModel) {
     }
     // The list's scroll position, saved here because the list moves between the two layouts (and
     // each place has its own list state). Each list starts from it and keeps it up to date.
-    var listIndex by rememberSaveable { mutableIntStateOf(0) }
-    var listOffset by rememberSaveable { mutableIntStateOf(0) }
+    val listScroll = rememberSaveable(saver = ListScroll.Saver) { ListScroll() }
 
     // Leaving the Add screen (cancel, back, added, or another screen beside the list) stops waiting
     // for the barcode scanner, so it never pops up over a different screen; a number already
@@ -152,7 +154,7 @@ fun CourierApp(vm: MainViewModel) {
     LaunchedEffect(route) {
         if (previousRoute == ADD && route != ADD) vm.cancelScan()
         // On a phone the list has always opened at the top on the way back from another screen.
-        if (!twoPane && previousRoute == LIST && route != LIST) { listIndex = 0; listOffset = 0 }
+        if (!twoPane && previousRoute == LIST && route != LIST) listScroll.reset()
         previousRoute = route
     }
     // Every screen goes back to the list. With predictive back (enableOnBackInvokedCallback) this
@@ -168,15 +170,16 @@ fun CourierApp(vm: MainViewModel) {
             onSettings = { route = SETTINGS },
             onRefresh = { vm.refresh(userInitiated = true) },
             selectedId = Panes.selectedId(route, twoPane),
-            initialScroll = listIndex to listOffset,
+            initialScroll = listScroll.index to listScroll.offset,
             onScrolled = { index, offset ->
                 // Not while the saved list is still loading: an empty list would read as "at the top".
-                if (state.cacheLoaded) { listIndex = index; listOffset = offset }
+                if (state.cacheLoaded) { listScroll.index = index; listScroll.offset = offset }
             },
         )
     }
 
     // Surface sets the default text colour for the theme (white in dark mode).
+    CompositionLocalProvider(LocalTwoPane provides twoPane) {
     Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
     PaneLayout(
         twoPane = twoPane,
@@ -218,7 +221,6 @@ fun CourierApp(vm: MainViewModel) {
                         onCancel = ::closeAdd,
                         onRetryCarriers = { vm.loadCarriers(force = true) },
                         onSubmit = { vm.addDelivery(it) { closeAdd() } },
-                        twoPane = twoPane,
                     ) }
                     current == SETTINGS -> SettingsScreen(
                         hasKey = state.hasKey,
@@ -232,7 +234,6 @@ fun CourierApp(vm: MainViewModel) {
                         addsLeft = state.addsLeftToday,
                         onBack = { route = LIST },
                         onSaveKey = { vm.saveApiKey(it); route = LIST },
-                        twoPane = twoPane,
                         onSignOut = { savedScreens.removeState(ADD); vm.signOut() },
                         onToggleNotifications = { on ->
                             vm.setNotifications(on)
@@ -264,7 +265,6 @@ fun CourierApp(vm: MainViewModel) {
                             onBack = { route = LIST },
                             onMessage = vm::showMessage,
                             shortName = delivery?.let { state.shortTexts[it.description] },
-                            twoPane = twoPane,
                         )
                     }
                     else -> listScreen()
@@ -283,6 +283,26 @@ fun CourierApp(vm: MainViewModel) {
             )
         },
     )
+    }
+    }
+}
+
+/**
+ * The list's scroll position (first visible item and its offset). Plain fields, not Compose state:
+ * scrolling writes them on every frame, and they're only read when a list is created, so nothing
+ * needs to redraw when they change. Saved with the rest of the screen's state, read at save time.
+ */
+internal class ListScroll(var index: Int = 0, var offset: Int = 0) {
+    fun reset() {
+        index = 0
+        offset = 0
+    }
+
+    companion object {
+        val Saver: Saver<ListScroll, Any> = listSaver<ListScroll, Int>(
+            save = { listOf(it.index, it.offset) },
+            restore = { ListScroll(it[0], it[1]) },
+        )
     }
 }
 

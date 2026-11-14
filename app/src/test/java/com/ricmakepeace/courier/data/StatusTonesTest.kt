@@ -1,6 +1,7 @@
 package com.ricmakepeace.courier.data
 
 import androidx.compose.ui.graphics.toArgb
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.pow
@@ -88,6 +89,14 @@ class StatusTonesTest {
         for (status in DeliveryStatus.entries) {
             assertTrue("$status", contrast(0xFFFFFFFF.toInt(), status.tone.contentLight) >= 4.5)
         }
+    }
+
+    @Test fun tonesPickTheirMode() {
+        val t = DeliveryStatus.DELIVERED.tone
+        assertEquals(t.contentLight, t.content(dark = false))
+        assertEquals(t.contentDark, t.content(dark = true))
+        assertEquals(t.containerLight, t.container(dark = false))
+        assertEquals(t.containerDark, t.container(dark = true))
     }
 
     @Test fun iconsStandOutOnTheirCircle() {

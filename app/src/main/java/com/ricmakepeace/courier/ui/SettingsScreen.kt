@@ -56,6 +56,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.ui.platform.LocalContext
+import com.ricmakepeace.courier.data.Dates
 import com.ricmakepeace.courier.data.DeliveryRepository
 import com.ricmakepeace.courier.data.NotificationSettings
 import com.ricmakepeace.courier.data.NotifyLevel
@@ -101,8 +102,6 @@ fun SettingsScreen(
     aiDownload: AiDownloadProgress?,
     onDownloadAi: () -> Unit,
     onToggleAi: (Boolean) -> Unit,
-    /** Beside the list on a big screen: the settings are kept to a readable width. */
-    twoPane: Boolean = false,
 ) {
     val uri = LocalUriHandler.current
     // Plain remember, not rememberSaveable: the key must never be written to the saved-state Bundle.
@@ -128,7 +127,7 @@ fun SettingsScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(bottom = 32.dp)
                 // Phones, even on their side, keep the full width they always had.
-                .then(if (twoPane) Modifier.centredMaxWidth(FormMaxWidth) else Modifier),
+                .then(if (LocalTwoPane.current) Modifier.centredMaxWidth(FormMaxWidth) else Modifier),
         ) {
             SectionTitle("Parcel account")
             TonalCard {
@@ -354,7 +353,10 @@ private fun CheckFrequency(
                 add("Watching $closeWatchCount ${if (closeWatchCount == 1) "delivery" else "deliveries"} closely now.")
             }
         }
-        if (nextCheckAt > System.currentTimeMillis()) add("Next check around ${whenText(nextCheckAt, timeFormat)}.")
+        if (nextCheckAt > System.currentTimeMillis()) {
+            val at = Instant.ofEpochMilli(nextCheckAt).atZone(ZoneId.systemDefault()).toLocalDateTime()
+            add("Next check around ${Dates.comingMoment(at, LocalDate.now())}.")
+        }
         add("Android may delay checks a little to save battery.")
     }
     SectionFooter(notes.joinToString(" "))
@@ -369,16 +371,6 @@ private fun CheckFrequency(
                 onChange(settings.copy(dailyMinuteOfDay = minuteOfDay))
             },
         )
-    }
-}
-
-private fun whenText(millis: Long, timeFormat: DateTimeFormatter): String {
-    val at = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).toLocalDateTime()
-    val time = at.format(timeFormat)
-    return when (at.toLocalDate()) {
-        LocalDate.now() -> time
-        LocalDate.now().plusDays(1) -> "$time tomorrow"
-        else -> "$time on ${at.format(DateTimeFormatter.ofPattern("EEE d MMM"))}"
     }
 }
 

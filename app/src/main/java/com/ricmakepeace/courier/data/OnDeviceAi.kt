@@ -253,14 +253,12 @@ class OnDeviceAi internal constructor(
     /** The app is in front, waiting a moment for it if it's just opening. */
     private val awaitForeground: suspend () -> Boolean = { inForeground() },
 ) {
-    /** [inForeground] off the caller's (often the main) thread: it's a call to the system. */
-    private suspend fun inFront(): Boolean = withContext(Dispatchers.Default) { inForeground() }
-
     /**
      * The app is in front right now. After an [AiReply.NotNow], false means the app wasn't in
      * front (worth asking again once it is); true means AICore itself was busy or out of quota.
+     * Asks [inForeground] off the caller's (often the main) thread: it's a call to the system.
      */
-    suspend fun isInForegroundNow(): Boolean = inFront()
+    suspend fun isInForegroundNow(): Boolean = withContext(Dispatchers.Default) { inForeground() }
 
     /** Calls into the SDK run here, so a stuck call can be abandoned at the time limit. */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -336,7 +334,7 @@ class OnDeviceAi internal constructor(
         var notNow = false
         val status = guarded(statusTimeoutMs, onFail = { failure = it }, onNotNow = { notNow = true }) { engineOrNull()?.checkStatus() }
         // AICore said "not now", or the app left the foreground during the check: no verdict, ask again next time.
-        if (notNow || (status == null && !inFront())) return AiAvailability.NOT_NOW
+        if (notNow || (status == null && !isInForegroundNow())) return AiAvailability.NOT_NOW
         lastStatus = status
         problem = when (status) {
             FeatureStatus.AVAILABLE -> null
@@ -356,11 +354,10 @@ class OnDeviceAi internal constructor(
         return if (ready) AiAvailability.READY else AiAvailability.NO
     }
 
-    /** The tracking number, carrier, description and postcode in a dispatch message, if any. */
-    suspend fun extractDeliveryDetails(rawText: String, carriers: List<Carrier>): ExtractedDelivery? =
-        extractDeliveryDetailsReply(rawText, carriers).valueOrNull
-
-    /** As [extractDeliveryDetails], saying when the AI couldn't be asked now ([AiReply.NotNow]). */
+    /**
+     * The tracking number, carrier, description and postcode in a dispatch message, if any, or
+     * [AiReply.NotNow] when the AI couldn't be asked now.
+     */
     suspend fun extractDeliveryDetailsReply(rawText: String, carriers: List<Carrier>): AiReply<ExtractedDelivery?> {
         val text = rawText.trim().take(MAX_INPUT_CHARS)
         if (text.isEmpty()) return AiReply.NoAnswer
@@ -388,11 +385,10 @@ class OnDeviceAi internal constructor(
         return AiPrompts.parseDigest(answer, facts) ?: ""
     }
 
-    /** A carrier hub name ("LANGLEY HWDC") as "City, Country" for the geocoder; null if unsure. */
-    suspend fun normalizeHubLocation(rawLocation: String, adjacentLocations: List<String>): String? =
-        normalizeHubLocationReply(rawLocation, adjacentLocations).valueOrNull
-
-    /** As [normalizeHubLocation], saying when the AI couldn't be asked now ([AiReply.NotNow]). */
+    /**
+     * A carrier hub name ("LANGLEY HWDC") as "City, Country" for the geocoder; null if unsure, or
+     * [AiReply.NotNow] when the AI couldn't be asked now.
+     */
     suspend fun normalizeHubLocationReply(rawLocation: String, adjacentLocations: List<String>): AiReply<String?> {
         if (rawLocation.isBlank()) return AiReply.NoAnswer
         return ask(AiPrompts.hubLocation(rawLocation, adjacentLocations)).map { AiPrompts.parseHubLocation(it, rawLocation) }
@@ -412,7 +408,7 @@ class OnDeviceAi internal constructor(
         }
         return generateLock.withLock {
             if (tripped) return@withLock AiReply.NoAnswer
-            if (!inFront()) return@withLock AiReply.NotNow
+            if (!isInForegroundNow()) return@withLock AiReply.NotNow
             var notNow = false
             val answer = guarded(
                 generateTimeoutMs,
@@ -425,7 +421,7 @@ class OnDeviceAi internal constructor(
                 // AICore declined for now: neither a failure nor a success.
                 notNow -> AiReply.NotNow
                 // A failure after the app left the foreground (AICore stops serving it) doesn't count either.
-                answer == null && !inFront() -> AiReply.NotNow
+                answer == null && !isInForegroundNow() -> AiReply.NotNow
                 answer == null -> {
                     if (++failures >= MAX_FAILURES) tripped = true
                     AiReply.NoAnswer
@@ -511,7 +507,6 @@ internal object AiPrompts {
     private const val MAX_PLACE = 80
     private const val MAX_HINT_CARRIERS = 12
     private val FENCE = Regex("^```[a-zA-Z]*\\s*|\\s*```$")
-    private val SPACES = Regex("\\s+")
     private val NON_WORD = Regex("[^\\p{L}\\p{N}]+")
     private val NO_ANSWER = setOf("", "null", "none", "unknown", "n/a", "na", "-")
     /**
@@ -586,11 +581,11 @@ internal object AiPrompts {
             ?.takeIf { it.length in 6..40 && it.any(Char::isDigit) && isTrackingNumberIn(it, source) }
         val carrier = json.field("carrierCode")?.let { matchCarrier(it, carriers) }
         val description = json.field("description")
-            ?.replace(SPACES, " ")
+            ?.squashSpaces()
             ?.trim('"', '\'', ' ', '.')
             ?.takeIf { it.isNotEmpty() && it.length <= MAX_DESCRIPTION && it.lowercase() !in NO_ANSWER }
         val postcode = json.field("postcode")
-            ?.replace(SPACES, " ")?.trim()?.uppercase()
+            ?.squashSpaces()?.trim()?.uppercase()
             ?.takeIf { it.length in 3..10 && it.any(Char::isDigit) && compactSource.contains(compact(it)) }
 
         if (tracking == null && carrier == null && description == null && postcode == null) return null
@@ -665,7 +660,7 @@ internal object AiPrompts {
         for (prefix in listOf("Title:", "Update:", "Shortened:", "Answer:")) {
             if (short.startsWith(prefix, ignoreCase = true)) short = short.substring(prefix.length)
         }
-        short = short.replace("**", "").replace(SPACES, " ").trim().trim('"', '\'', '`', '.', ',', ';', ':', '-', ' ')
+        short = short.replace("**", "").squashSpaces().trim().trim('"', '\'', '`', '.', ',', ';', ':', '-', ' ')
         if (short.isEmpty() || short.lowercase() in NO_ANSWER) return null
         val maxWords = if (kind == ShortKind.NAME) MAX_NAME_WORDS else MAX_UPDATE_WORDS
         if (short.split(' ').size > maxWords + 1 || short.length > MAX_SHORT_CHARS) return null
@@ -797,7 +792,7 @@ internal object AiPrompts {
         var line = stripFences(answer).lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: return null
         line = line.removePrefix("- ").removePrefix("* ").removePrefix("• ")
         if (line.startsWith("Summary:", ignoreCase = true)) line = line.substring("Summary:".length)
-        line = line.replace("**", "").replace(SPACES, " ").trim().trim('"', '\'', '`', ' ').trimEnd('.', ' ')
+        line = line.replace("**", "").squashSpaces().trim().trim('"', '\'', '`', ' ').trimEnd('.', ' ')
         if (line.length < 5 || line.length > MAX_DIGEST || line.lowercase() in NO_ANSWER) return null
 
         val names = facts.map { f -> listOf(orderedWords(f.name), orderedWords(f.fullName)) }
@@ -836,7 +831,7 @@ internal object AiPrompts {
         val place = line
             .removePrefix("Answer:").removePrefix("answer:")
             .trim().trim('"', '\'', '`', '.', ' ')
-            .replace(SPACES, " ")
+            .squashSpaces()
         if (place.lowercase() in NO_ANSWER || place.contains("unknown", ignoreCase = true)) return null
         if (place.length !in 2..MAX_PLACE || place.none(Char::isLetter)) return null
         if (place.any { it in "{}[]<>|" }) return null

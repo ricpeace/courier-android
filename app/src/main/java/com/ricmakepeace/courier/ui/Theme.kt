@@ -24,7 +24,7 @@ val DeliveryStatus.color: Color get() = Color(colorArgb)
  * light mode and lighter tone in dark mode: the widget's tones, checked in StatusTonesTest.
  */
 val DeliveryStatus.textColor: Color
-    @Composable get() = tone.let { Color(if (isSystemInDarkTheme()) it.contentDark else it.contentLight) }
+    @Composable get() = Color(tone.content(isSystemInDarkTheme()))
 
 /**
  * The status circle's fill and its icon colour: the widget's tonal pair (a light circle with a dark
@@ -32,7 +32,7 @@ val DeliveryStatus.textColor: Color
  * 2.2:1; these are at least 3:1 in both modes (StatusTonesTest).
  */
 val DeliveryStatus.circleColor: Color
-    @Composable get() = tone.let { Color(if (isSystemInDarkTheme()) it.containerDark else it.containerLight) }
+    @Composable get() = Color(tone.container(isSystemInDarkTheme()))
 
 /**
  * Material 3 with the standard type and shape scales. Colours come from the wallpaper on Android 12

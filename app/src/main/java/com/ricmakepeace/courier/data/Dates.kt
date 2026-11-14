@@ -91,6 +91,16 @@ object Dates {
             else -> moment.toLocalDate().format(dateShort)
         }
 
+    /** A coming moment for "next check around …": the time if it's [today], "9:00 tomorrow", else "9:00 on Mon 17 Nov". */
+    fun comingMoment(moment: LocalDateTime, today: LocalDate): String {
+        val time = moment.format(timeFormat)
+        return when (ChronoUnit.DAYS.between(today, moment.toLocalDate())) {
+            0L -> time
+            1L -> "$time tomorrow"
+            else -> "$time on ${moment.format(dayFormat)}"
+        }
+    }
+
     private fun dayName(date: LocalDate): String = when (ChronoUnit.DAYS.between(LocalDate.now(), date)) {
         0L -> "today"
         1L -> "tomorrow"

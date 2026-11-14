@@ -81,9 +81,9 @@ class ShortTexts internal constructor(
 
     private fun read(): MutableMap<String, Entry> {
         val map = LinkedHashMap<String, Entry>()
-        if (!file.exists()) return map
-        runCatching {
-            val texts = JSONObject(file.readText()).getJSONObject("texts")
+        // Entries read before a damaged one are kept.
+        readJsonFile(file) { json ->
+            val texts = json.getJSONObject("texts")
             for (key in texts.keys()) {
                 val o = texts.getJSONObject(key)
                 map[key] = Entry(o.getString("s"), o.optLong("t"))
@@ -95,7 +95,7 @@ class ShortTexts internal constructor(
     private suspend fun save(known: Map<String, Entry>) {
         val texts = JSONObject()
         for ((text, e) in known) texts.put(text, JSONObject().put("s", e.short).put("t", e.seen))
-        val json = JSONObject().put("v", 1).put("texts", texts).toString()
+        val json = versionedJson().put("texts", texts).toString()
         withContext(Dispatchers.IO) { runCatching { writeFileAtomically(file, json) } }
     }
 

@@ -107,8 +107,6 @@ fun AddDeliveryScreen(
     onCancel: () -> Unit,
     onRetryCarriers: () -> Unit,
     onSubmit: (NewDelivery) -> Unit,
-    /** Beside the list on a big screen: the form is kept to a readable width. */
-    twoPane: Boolean = false,
 ) {
     var description by rememberSaveable { mutableStateOf("") }
     var tracking by rememberSaveable { mutableStateOf("") }
@@ -221,7 +219,7 @@ fun AddDeliveryScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(bottom = 32.dp)
                 // Phones, even on their side, keep the full width they always had.
-                .then(if (twoPane) Modifier.centredMaxWidth(FormMaxWidth) else Modifier),
+                .then(if (LocalTwoPane.current) Modifier.centredMaxWidth(FormMaxWidth) else Modifier),
         ) {
             SectionTitle("Package")
             TonalCard {

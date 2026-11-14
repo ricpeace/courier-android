@@ -5,7 +5,6 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
 import java.time.LocalDate
@@ -97,7 +96,7 @@ class DigestCache internal constructor(
      */
     suspend fun save(digest: SavedDigest) = withContext(NonCancellable) {
         mutex.withLock {
-            val json = JSONObject().put("v", 1).put("fp", digest.fingerprint).put("text", digest.text).toString()
+            val json = versionedJson().put("fp", digest.fingerprint).put("text", digest.text).toString()
             val written = withContext(Dispatchers.IO) { runCatching { write(file, json) }.isSuccess }
             if (written) {
                 cached = digest
@@ -109,11 +108,7 @@ class DigestCache internal constructor(
     private suspend fun loadedLocked(): SavedDigest? {
         if (!loaded) {
             cached = withContext(Dispatchers.IO) {
-                runCatching {
-                    if (!file.exists()) return@runCatching null
-                    val o = JSONObject(file.readText())
-                    SavedDigest(o.getString("fp"), o.getString("text"))
-                }.getOrNull()
+                readJsonFile(file) { SavedDigest(it.getString("fp"), it.getString("text")) }
             }
             loaded = true
         }

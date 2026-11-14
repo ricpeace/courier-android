@@ -71,9 +71,9 @@ class OnDeviceAiTest {
     )
 
     private suspend fun assertAllNull(ai: OnDeviceAi) {
-        assertNull(ai.extractDeliveryDetails(dispatchEmail, carriers))
+        assertNull(ai.extractDeliveryDetailsReply(dispatchEmail, carriers).valueOrNull)
         assertNull(ai.shorten(ShortKind.NAME, longName))
-        assertNull(ai.normalizeHubLocation("LANGLEY HWDC", listOf("Bristol")))
+        assertNull(ai.normalizeHubLocationReply("LANGLEY HWDC", listOf("Bristol")).valueOrNull)
     }
 
     // --- Unavailable paths -------------------------------------------------------------------
@@ -391,7 +391,7 @@ class OnDeviceAiTest {
         val engine = FakeEngine(answer = { throw RuntimeException("model busy") })
         val ai = ai(engine)
         assertTrue(ai.isAvailable())
-        repeat(OnDeviceAi.MAX_FAILURES) { assertNull(ai.normalizeHubLocation("CROYDON AMC", emptyList())) }
+        repeat(OnDeviceAi.MAX_FAILURES) { assertNull(ai.normalizeHubLocationReply("CROYDON AMC", emptyList()).valueOrNull) }
         assertTrue(ai.isTripped)
         assertFalse(ai.isAvailable())
         assertAllNull(ai)
@@ -400,7 +400,7 @@ class OnDeviceAiTest {
 
     @Test fun slowGenerationTimesOut() = runBlocking {
         val ai = ai(FakeEngine(answer = { delay(10_000); "Croydon, United Kingdom" }))
-        assertNull(ai.normalizeHubLocation("CROYDON AMC", emptyList()))
+        assertNull(ai.normalizeHubLocationReply("CROYDON AMC", emptyList()).valueOrNull)
         assertFalse(ai.isTripped) // one slow answer isn't enough to give up
     }
 
@@ -433,12 +433,12 @@ class OnDeviceAiTest {
         assertTrue(ai.isAvailable())
         assertEquals(
             ExtractedDelivery("AB123456789GB", "rm", "Sony headphones", "BS1 4DJ"),
-            ai.extractDeliveryDetails(dispatchEmail, carriers),
+            ai.extractDeliveryDetailsReply(dispatchEmail, carriers).valueOrNull,
         )
         assertEquals("Finish Dishwasher Cleaner", ai.shorten(ShortKind.NAME, longName))
         // An answer that fails the checks means "no shorter version": the original comes back.
         assertEquals(depotUpdate, ai.shorten(ShortKind.UPDATE, depotUpdate))
-        assertEquals("Slough, United Kingdom", ai.normalizeHubLocation("LANGLEY HWDC", listOf("Bristol")))
+        assertEquals("Slough, United Kingdom", ai.normalizeHubLocationReply("LANGLEY HWDC", listOf("Bristol")).valueOrNull)
         assertEquals(1, engine.statusCalls)
     }
 

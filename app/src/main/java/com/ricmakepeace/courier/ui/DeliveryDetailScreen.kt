@@ -83,8 +83,6 @@ fun DeliveryDetailScreen(
     onMessage: (String) -> Unit,
     /** The AI-shortened name, if there is one: the top bar uses it when the full name won't fit. */
     shortName: String? = null,
-    /** Beside the list on a big screen: the content is kept to a readable width. */
-    twoPane: Boolean = false,
 ) {
     val stops = rememberRouteStops(delivery?.events.orEmpty())
     var showAllHistory by rememberSaveable(delivery?.id) { mutableStateOf(false) }
@@ -146,7 +144,7 @@ fun DeliveryDetailScreen(
         BoxWithConstraints {
             // On a tablet the history would otherwise run the whole width of the pane. Phones,
             // even on their side, keep the full width they always had.
-            val side = if (twoPane) sideInset(maxWidth, ReadingMaxWidth) else 0.dp
+            val side = if (LocalTwoPane.current) sideInset(maxWidth, ReadingMaxWidth) else 0.dp
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),

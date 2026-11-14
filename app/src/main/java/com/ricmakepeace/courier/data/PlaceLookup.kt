@@ -150,8 +150,7 @@ class PlaceLookup private constructor(context: Context) {
      * no "t" (treated as long unused), or stored a single {"lat", "lon"}, or null for a miss (tried
      * again straight away).
      */
-    private fun load(): MutableMap<String, Entry> = runCatching {
-        val o = JSONObject(file.readText())
+    private fun load(): MutableMap<String, Entry> = readJsonFile(file) { o ->
         val out = HashMap<String, Entry>()
         for (key in o.keys()) {
             val v = o.optJSONObject(key)
@@ -168,7 +167,7 @@ class PlaceLookup private constructor(context: Context) {
             }
         }
         out
-    }.getOrElse { HashMap() }
+    } ?: HashMap()
 
     private fun toJson(map: Map<String, Entry>) = JSONObject().apply {
         for ((name, entry) in map) {

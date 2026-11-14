@@ -228,12 +228,7 @@ object Notifier {
             .setGroupSummary(true)
             .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
             .setAutoCancel(true)
-            .setContentIntent(
-                PendingIntent.getActivity(
-                    context, 0, Intent(context, MainActivity::class.java),
-                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-                ),
-            )
+            .setContentIntent(openIntent(context, null))
             .build()
         NotificationManagerCompat.from(context).safeNotify(context, 0, TAG_SUMMARY, summary)
     }
@@ -268,12 +263,15 @@ object Notifier {
 
     fun cancelAll(context: Context) = NotificationManagerCompat.from(context).cancelAll()
 
-    private fun openIntent(context: Context, d: Delivery): PendingIntent {
+    /** Opens the app at [d]'s detail screen, or just opens it when [d] is null (the summary). */
+    private fun openIntent(context: Context, d: Delivery?): PendingIntent {
         val intent = Intent(context, MainActivity::class.java)
-            .putExtra(MainActivity.EXTRA_DELIVERY_ID, d.id)
-            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        if (d != null) {
+            intent.putExtra(MainActivity.EXTRA_DELIVERY_ID, d.id)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        }
         return PendingIntent.getActivity(
-            context, d.id.hashCode(), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            context, d?.id?.hashCode() ?: 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
     }
 

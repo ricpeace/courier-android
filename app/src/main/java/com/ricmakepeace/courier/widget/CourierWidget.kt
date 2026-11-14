@@ -23,6 +23,8 @@ import androidx.glance.state.GlanceStateDefinition
 import com.ricmakepeace.courier.DemoDeliveries
 import com.ricmakepeace.courier.data.DeliveryRepository
 import com.ricmakepeace.courier.data.DigestCache
+import com.ricmakepeace.courier.data.FileMemo
+import com.ricmakepeace.courier.data.SavedDigest
 import com.ricmakepeace.courier.data.ShortTexts
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -164,6 +166,10 @@ object CourierWidgets {
 
 /** Reads the saved data for the widget. Never asks Parcel or the AI. */
 internal object WidgetData {
+    // The app writes these while it's open; a redraw reads them again only once they've changed.
+    private var shortTextFile: FileMemo<Map<String, String>>? = null
+    private var digestFile: FileMemo<SavedDigest?>? = null
+
     suspend fun load(context: Context): WidgetModel {
         val app = context.applicationContext
         val repo = DeliveryRepository.get(app)
@@ -171,8 +177,8 @@ internal object WidgetData {
         val connected = repo.apiKey != null
         // Debug builds also show the demo deliveries, as the app does (release: none).
         val deliveries = if (connected) DemoDeliveries.load(app) + repo.cachedDeliveries().orEmpty() else emptyList()
-        val shortTexts = if (ai) ShortTexts.readOnly(File(app.filesDir, ShortTexts.FILE_NAME)).known() else emptyMap()
-        val digest = if (ai) DigestCache(File(app.filesDir, DigestCache.FILE_NAME)).read() else null
+        val shortTexts = if (ai) shortTexts(app).get() else emptyMap()
+        val digest = if (ai) digest(app).get() else null
         val pattern = DateFormat.getBestDateTimePattern(Locale.getDefault(), if (DateFormat.is24HourFormat(app)) "Hm" else "hm")
         val timeFormat = DateTimeFormatter.ofPattern(pattern)
         return WidgetModels.build(
@@ -188,4 +194,12 @@ internal object WidgetData {
             ),
         )
     }
+
+    @Synchronized
+    private fun shortTexts(app: Context) = shortTextFile
+        ?: FileMemo(File(app.filesDir, ShortTexts.FILE_NAME)) { ShortTexts.readOnly(it).known() }.also { shortTextFile = it }
+
+    @Synchronized
+    private fun digest(app: Context) = digestFile
+        ?: FileMemo(File(app.filesDir, DigestCache.FILE_NAME)) { DigestCache(it).read() }.also { digestFile = it }
 }
