@@ -23,9 +23,16 @@ class TrackingLinksTest {
         assertNull(TrackingLinks.url("rm", "  "))
     }
 
-    @Test fun everyLinkIsHttps() {
-        for (code in listOf("rm", "dpduk", "myher", "yodel", "amzluk", "swiship", "dhl", "fedex", "usps", "au", "jp")) {
-            assertTrue(code, TrackingLinks.url(code, "X1")!!.startsWith("https://"))
+    @Test fun everyLinkIsHttpsAndCarriesTheNumber() {
+        assertTrue(TrackingLinks.codes.size > 80)
+        for (code in TrackingLinks.codes) {
+            val url = TrackingLinks.url(code, "AB123456789GB")!!
+            assertTrue(code, url.startsWith("https://"))
+            assertTrue(code, "AB123456789GB" in url)
         }
+    }
+
+    @Test fun codesAreParcelsLowerCaseCodes() {
+        for (code in TrackingLinks.codes) assertEquals(code, code.lowercase())
     }
 }

@@ -7,7 +7,8 @@ import java.net.URLEncoder
  * "Track on website" button (as in Parcel). Parcel's API has no such links, so they're kept here,
  * keyed by Parcel's carrier codes. Carriers not listed get no button.
  *
- * Links were checked on 2026-11-12 with a made-up number: each opened the carrier's tracking page
+ * Links were checked on 2026-11-12 (and the later additions on 2026-11-14) with a made-up number:
+ * each opened the carrier's tracking page and, where the page could be rendered, showed the number
  * (some sites refuse scripted checks, but the link format is the one they use). Sites change, so
  * a link that stops working should be fixed or removed here.
  */
@@ -28,6 +29,7 @@ object TrackingLinks {
         "arrowxl" to "https://askaxl.co.uk/tracking?upi=$N",
         "anpost" to "https://www.anpost.com/Post-Parcels/Track/History?item=$N",
         "dpdie" to "https://www.dpd.ie/tracking/?consignmentNumber=$N",
+        "inter" to "https://track.dpdlocal.co.uk/search?reference=$N", // Interlink Express, now DPD Local
         // Amazon (only the countries with a public tracking page)
         "amzluk" to "https://track.amazon.co.uk/tracking/$N",
         "amshipuk" to "https://track.amazon.co.uk/tracking/$N",
@@ -45,6 +47,12 @@ object TrackingLinks {
         "usps" to "https://tools.usps.com/go/TrackConfirmAction?tLabels=$N",
         "dhl" to "https://www.dhl.com/global-en/home/tracking/tracking-express.html?submit=1&tracking-id=$N",
         "tnt" to "https://www.tnt.com/express/en_gb/site/shipping-tools/tracking.html?searchType=con&cons=$N",
+        "tntfr" to "https://www.tnt.com/express/en_gb/site/shipping-tools/tracking.html?searchType=con&cons=$N",
+        "tntit" to "https://www.tnt.com/express/en_gb/site/shipping-tools/tracking.html?searchType=con&cons=$N",
+        "upsmi" to "https://www.ups.com/track?tracknum=$N",
+        "fedpl" to "https://www.fedex.com/fedextrack/?trknbr=$N",
+        "trpack" to "https://www.fedex.com/fedextrack/?trknbr=$N", // TrakPak (FedEx Cross Border)
+        "sf" to "https://www.sf-express.com/chn/en/waybill/waybill-detail/$N",
         "aliex" to "https://global.cainiao.com/newDetail.htm?mailNoList=$N",
         "yun" to "https://www.yuntrack.com/parcelTracking?id=$N",
         "px" to "https://track.4px.com/#/result/0/$N",
@@ -55,6 +63,7 @@ object TrackingLinks {
         "dp" to "https://www.dhl.de/de/privatkunden/pakete-empfangen/verfolgen.html?piececode=$N",
         "dpr" to "https://www.dhl.de/de/privatkunden/pakete-empfangen/verfolgen.html?piececode=$N",
         "dpdpcode" to "https://tracking.dpd.de/status/en_US/parcel/$N",
+        "dpdgpcode" to "https://tracking.dpd.de/status/en_US/parcel/$N",
         "dpdpoland" to "https://tracktrace.dpd.com.pl/parcelDetails?typ=1&p1=$N",
         "hermes" to "https://www.myhermes.de/empfangen/sendungsverfolgung/sendungsinformation#$N",
         "gls" to "https://gls-group.com/GROUP/en/parcel-tracking?match=$N",
@@ -67,6 +76,7 @@ object TrackingLinks {
         "swiss" to "https://service.post.ch/ekp-web/ui/entry/search/$N",
         "at" to "https://www.post.at/s/sendungssuche?snr=$N",
         "postnord" to "https://www.postnord.se/en/our-tools/track-and-trace?shipmentId=$N",
+        "se" to "https://www.postnord.se/en/our-tools/track-and-trace?shipmentId=$N",
         "bring" to "https://sporing.bring.no/sporing/$N",
         "nor" to "https://sporing.bring.no/sporing/$N",
         "posti" to "https://www.posti.fi/en/tracking#/lahetys/$N",
@@ -74,16 +84,29 @@ object TrackingLinks {
         "cor" to "https://www.correos.es/es/en/tools/tracker/items/details?tracking-number=$N",
         "packeta" to "https://tracking.packeta.com/en/?id=$N",
         "ppl" to "https://www.ppl.cz/vyhledat-zasilku?shipmentId=$N",
+        "ceska" to "https://www.postaonline.cz/trackandtrace/-/zasilka/cislo?parcelNumbers=$N",
+        "slovak" to "https://tandt.posta.sk/en/items/$N",
+        "poland" to "https://emonitoring.poczta-polska.pl/?numer=$N",
+        "ctt" to "https://www.ctt.pt/feapl_2/app/open/objectSearch/objectSearch.jspx?objects=$N",
+        "newp" to "https://novaposhta.ua/tracking/?cargo_number=$N",
         // Rest of the world
         "au" to "https://auspost.com.au/mypost/track/details/$N",
+        "tntau" to "https://www.tnt.com/express/en_au/site/shipping-tools/tracking.html?searchType=con&cons=$N",
+        "fastau" to "https://www.aramex.com.au/tools/track?l=$N",
+        "fastnz" to "https://www.aramex.co.nz/tools/track?l=$N",
         "coup" to "https://www.nzpost.co.nz/tools/tracking/item/$N",
         "cp" to "https://www.canadapost-postescanada.ca/track-reperage/en#/details/$N",
         "puro" to "https://www.purolator.com/en/shipping/tracker?pin=$N",
+        "canpar" to "https://www.canpar.com/en/tracking/track.htm?barcode=$N",
         "jp" to "https://trackings.post.japanpost.jp/services/srv/search/direct?reqCodeNo1=$N&locale=en",
         "kor" to "https://service.epost.go.kr/trace.RetrieveEmsRigiTraceList.comm?POST_CODE=$N&displayHeader=N",
         "hk" to "https://www.hongkongpost.hk/en/mail_tracking/index.html?trackcode=$N",
         "sing" to "https://www.singpost.com/track-items?trackingid=$N",
+        "thai" to "https://track.thailandpost.co.th/?trackNumber=$N",
     )
+
+    /** Parcel carrier codes that have a link (for tests). */
+    internal val codes: Set<String> get() = templates.keys
 
     /** The carrier's tracking page for [trackingNumber]; null if we don't know the carrier's site. */
     fun url(carrierCode: String, trackingNumber: String): String? {
