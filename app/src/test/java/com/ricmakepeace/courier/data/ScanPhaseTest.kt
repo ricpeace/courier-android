@@ -45,7 +45,7 @@ class ScanPhaseTest {
     }
 
     @Test
-    fun cancelledTimedOutOrLeftAllEndIdle() {
+    fun cancelledFailedOrLeftAllEndIdle() {
         for (p in listOf(ScanPhase.Checking, ScanPhase.Downloading(null), ScanPhase.Scanning, ScanPhase.Idle)) {
             assertEquals(ScanPhase.Idle, p.next(ScanEvent.Ended))
             assertFalse(p.next(ScanEvent.Ended).busy)

@@ -13,6 +13,15 @@ import java.io.File
 enum class ShortKind { NAME, UPDATE }
 
 /**
+ * What TalkBack reads for a text shown as [shown] (an AI-shortened version, or [full] itself).
+ * Voice Access users say the words they see, so those come first (WCAG 2.5.3); the full text
+ * follows, so nothing is lost. When the short text is just the start of the full one, the full
+ * text already begins with what's on screen.
+ */
+fun spokenText(shown: String, full: String): String =
+    if (full.startsWith(shown, ignoreCase = true)) full else "$shown, $full"
+
+/**
  * Shorter versions of long delivery names and tracking updates, made by the on-device AI
  * ("Finish Dishwasher Cleaner, Lemon, For a Deep Clean" → "Finish Dishwasher Cleaner"). The screens
  * use one only where the full text would be cut off.

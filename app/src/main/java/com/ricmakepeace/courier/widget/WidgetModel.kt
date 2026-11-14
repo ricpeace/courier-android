@@ -6,12 +6,16 @@ import com.ricmakepeace.courier.data.Delivery
 import com.ricmakepeace.courier.data.DeliveryStatus
 import com.ricmakepeace.courier.data.Digest
 import com.ricmakepeace.courier.data.SavedDigest
+import com.ricmakepeace.courier.data.spokenText
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 
-/** One delivery as a widget row. [name] and [update] may be AI-shortened; [description] (for TalkBack) never is. */
+/**
+ * One delivery as a widget row. [name] and [update] may be AI-shortened; [description] (for TalkBack)
+ * has the full texts, each led by the shortened one when that's what is shown ([spokenText]).
+ */
 data class WidgetRow(
     val id: String,
     val name: String,
@@ -124,16 +128,18 @@ object WidgetModels {
     internal fun row(d: Delivery, shortTexts: Map<String, String>, today: LocalDate): WidgetRow {
         val update = d.latestEvent?.text?.takeIf { it.isNotBlank() } ?: d.status.label
         val whenText = Dates.shortWhen(d, today)
+        val name = shortTexts[d.description] ?: d.description
+        val shownUpdate = shortTexts[update] ?: update
         val description = listOfNotNull(
-            d.description,
+            spokenText(name, d.description),
             d.status.label,
             whenText?.spoken?.replaceFirstChar { it.uppercaseChar() },
-            update.takeIf { it != d.status.label },
+            update.takeIf { it != d.status.label }?.let { spokenText(shownUpdate, it) },
         ).joinToString(". ")
         return WidgetRow(
             id = d.id,
-            name = shortTexts[d.description] ?: d.description,
-            update = shortTexts[update] ?: update,
+            name = name,
+            update = shownUpdate,
             status = d.status,
             whenShort = whenText?.short,
             description = description,

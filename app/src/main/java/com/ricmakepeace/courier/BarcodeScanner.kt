@@ -42,9 +42,6 @@ class BarcodeScanner(context: Context) {
          * in the background open a screen, so the scanner wasn't opened: the user taps scan again.
          */
         data object Ready : Result
-
-        /** The scanner's screen never reported back (e.g. it couldn't be opened). */
-        data object TimedOut : Result
         data class Failed(val message: String) : Result
     }
 
@@ -96,11 +93,12 @@ class BarcodeScanner(context: Context) {
         // app is in the background, and then the scan never finishes. Allow a moment for a cold start.
         if (!inForeground()) return if (available) Result.Cancelled else Result.Ready
         onLaunch()
-        // Outer null: timed out. Inner null: the user cancelled.
-        val reply = withTimeoutOrNull(SCAN_TIMEOUT_MS) { Reply(scanner.startScan().awaitOrNull()) }
-        val barcode = reply?.barcode
+        // No time limit: lining up a label can take a while (WCAG 2.2.1). A scanner screen that never
+        // reports back can't leave anything stuck: the button isn't busy while scanning and a tap
+        // starts again (ScanPhase.acceptsTap), and leaving Add or signing out stops the wait.
+        // Null: the user cancelled.
+        val barcode = scanner.startScan().awaitOrNull()
         when {
-            reply == null -> Result.TimedOut
             barcode == null -> Result.Cancelled
             else -> {
                 val text = barcode.rawValue
@@ -175,9 +173,6 @@ class BarcodeScanner(context: Context) {
         /** Long enough for a slow connection; leaving the Add screen stops waiting sooner. */
         const val DOWNLOAD_TIMEOUT_MS = 120_000L
 
-        /** Generous: the scanner's screen stays open while the user lines up the label. */
-        const val SCAN_TIMEOUT_MS = 5 * 60_000L
-
         const val FOREGROUND_WAIT_MS = 1_000L
 
         fun kindOf(format: Int): BarcodeKind = when (format) {
@@ -187,9 +182,6 @@ class BarcodeScanner(context: Context) {
         }
     }
 }
-
-/** The scanner's answer: the barcode, or null if the user cancelled. */
-private class Reply(val barcode: Barcode?)
 
 /** Waits for a Play services task: its result, null if it was cancelled, or its exception. */
 private suspend fun <T> Task<T>.awaitOrNull(): T? = suspendCancellableCoroutine { cont ->

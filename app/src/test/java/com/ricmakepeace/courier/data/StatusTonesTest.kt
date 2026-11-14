@@ -5,7 +5,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.pow
 
-/** WCAG contrast of the widget's status tones: text 4.5:1 on the row tiles, icons 3:1 on their circle. */
+/**
+ * WCAG contrast of the status tones: text 4.5:1 on the widget's tiles and the app's cards, icons 3:1 on
+ * their circle (widget and list), and the map's outlines 3:1 on the light map.
+ */
 class StatusTonesTest {
 
     private fun luminance(argb: Int): Double {
@@ -62,6 +65,29 @@ class StatusTonesTest {
         val card = CourierLightColors.surfaceContainer.toArgb()
         assertTrue(contrast(DeliveryStatus.DELIVERED.colorArgb, card) < 4.5)
         assertTrue(contrast(DeliveryStatus.OUT_FOR_DELIVERY.colorArgb, card) < 4.5)
+    }
+
+    // OpenFreeMap's light ("liberty") style: every area fill and road colour, as drawn over its
+    // background (fetched 14 Nov 2026). Water is the darkest, so the hardest for a dark outline.
+    private val lightMap = listOf(
+        0xFF9EBDFF, 0xFFFFCC88, 0xFFDCD9D6, 0xFFD8E0BD, 0xFFFFDAA6, 0xFFDEE3CD, 0xFFFFDDEE, 0xFFE2EBD6,
+        0xFFE2ECD4, 0xFFEBE9E5, 0xFFE3EFD4, 0xFFECEECC, 0xFFE5EEED, 0xFFF5ECE0, 0xFFFFEEAA, 0xFFF7EFC3,
+        0xFFFFF4C6, 0xFFF8F4F0, 0xFFFFFFFF,
+    ).map { it.toInt() }
+
+    @Test fun mapOutlinesStandOutOnTheLightMap() {
+        // ui/DeliveryMap.kt outlines the route, pins and selection ring in the light-mode text tone:
+        // the status's own for the line and latest stop, grey for other stops, blue for the ring.
+        for (status in DeliveryStatus.entries) {
+            for (bg in lightMap) assertTrue("$status on ${Integer.toHexString(bg)}", contrast(status.tone.contentLight, bg) >= 3.0)
+        }
+    }
+
+    @Test fun bubbleCountsReadOnTheirHalo() {
+        // The white count on the latest stop's bubble sits on a halo of the same shade.
+        for (status in DeliveryStatus.entries) {
+            assertTrue("$status", contrast(0xFFFFFFFF.toInt(), status.tone.contentLight) >= 4.5)
+        }
     }
 
     @Test fun iconsStandOutOnTheirCircle() {

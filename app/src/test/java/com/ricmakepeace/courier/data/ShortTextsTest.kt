@@ -17,6 +17,15 @@ class ShortTextsTest {
 
     private fun file() = File(tmp.root, ShortTexts.FILE_NAME)
 
+    @Test fun spokenTextStartsWithWhatIsShown() {
+        assertEquals("Box", spokenText("Box", "Box"))
+        // A short name that is the start of the full one: the full one already begins with it.
+        assertEquals(name, spokenText("Finish Dishwasher Cleaner", name))
+        assertEquals(name, spokenText("finish dishwasher cleaner", name))
+        // Otherwise the visible words come first, then the full text.
+        assertEquals("Parcel is at the delivery depot, $update", spokenText("Parcel is at the delivery depot", update))
+    }
+
     @Test fun asksOnceAndRemembersAcrossInstances() = runBlocking {
         val asked = mutableListOf<String>()
         val answers = mapOf(name to "Finish Dishwasher Cleaner", update to "Parcel is at the delivery depot")

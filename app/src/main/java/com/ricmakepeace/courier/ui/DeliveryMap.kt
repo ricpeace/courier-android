@@ -3,8 +3,10 @@ package com.ricmakepeace.courier.ui
 import android.graphics.RectF
 import android.view.View
 import android.view.ViewGroup
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -66,7 +68,9 @@ import com.ricmakepeace.courier.data.DeliveryEvent
 import com.ricmakepeace.courier.data.GeoPoint
 import com.ricmakepeace.courier.data.MapRoute
 import com.ricmakepeace.courier.data.PlaceLookup
+import com.ricmakepeace.courier.data.DeliveryStatus
 import com.ricmakepeace.courier.data.RouteStop
+import com.ricmakepeace.courier.data.tone
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
@@ -104,6 +108,8 @@ import org.maplibre.android.style.layers.PropertyFactory.textAllowOverlap
 import org.maplibre.android.style.layers.PropertyFactory.textColor
 import org.maplibre.android.style.layers.PropertyFactory.textField
 import org.maplibre.android.style.layers.PropertyFactory.textFont
+import org.maplibre.android.style.layers.PropertyFactory.textHaloColor
+import org.maplibre.android.style.layers.PropertyFactory.textHaloWidth
 import org.maplibre.android.style.layers.PropertyFactory.textIgnorePlacement
 import org.maplibre.android.style.layers.PropertyFactory.textSize
 import org.maplibre.android.style.layers.SymbolLayer
@@ -162,18 +168,22 @@ fun DeliveryMapCard(delivery: Delivery, stops: List<RouteStop>) {
 
     var fullScreen by remember { mutableStateOf(false) }
     val accent = delivery.status.color
+    val interaction = remember { MutableInteractionSource() }
 
     Box {
         GroupCard(index = 0, count = 1) {
             Box(Modifier.fillMaxWidth().height(200.dp)) {
                 // Paused under the full-screen map, so only one map renders at a time.
-                RouteMap(stops, accent, paused = fullScreen, modifier = Modifier.fillMaxSize())
+                RouteMap(stops, accent, delivery.status, paused = fullScreen, modifier = Modifier.fillMaxSize())
                 // The small map is a preview: any tap opens the full-screen one.
                 Box(
                     Modifier
                         .fillMaxSize()
                         .semantics { contentDescription = "Map of the route" }
-                        .clickable(onClickLabel = "Open map full screen", role = Role.Button) { fullScreen = true },
+                        .focusOutline(interaction, MaterialTheme.colorScheme.primary, LocalCardShape.current)
+                        .clickable(interaction, LocalIndication.current, onClickLabel = "Open map full screen", role = Role.Button) {
+                            fullScreen = true
+                        },
                 )
                 // A plain Box, not a Surface: a Surface swallows taps, and a tap on this badge
                 // must fall through to the overlay above and open the full-screen map.
@@ -208,7 +218,7 @@ private fun FullScreenMap(delivery: Delivery, stops: List<RouteStop>, accent: Co
     ) {
         val controller = remember(stops) { RouteMapController(stops) }
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-            RouteMap(stops, accent, controller = controller, modifier = Modifier.fillMaxSize())
+            RouteMap(stops, accent, delivery.status, controller = controller, modifier = Modifier.fillMaxSize())
             MapButton(
                 Icons.Rounded.Close, "Close map", onClose,
                 Modifier.align(Alignment.TopStart).statusBarsPadding().padding(12.dp),
@@ -357,6 +367,8 @@ private class RouteMapController(private val stops: List<RouteStop>) {
 private fun RouteMap(
     stops: List<RouteStop>,
     accent: Color,
+    /** Whose darker shade outlines the route on the light map. */
+    status: DeliveryStatus,
     modifier: Modifier = Modifier,
     /** Given for the full-screen map: gestures, tapping and stepping through stops. Null for the preview. */
     controller: RouteMapController? = null,
@@ -375,6 +387,16 @@ private fun RouteMap(
         stopStroke = if (dark) 0xFF8E8E93.toInt() else 0xFF8A8A8E.toInt(),
         text = if (dark) 0xFFFFFFFF.toInt() else 0xFF000000.toInt(),
         selected = if (dark) 0xFF5B8CFF.toInt() else 0xFF2F6BFF.toInt(),
+        // On the light tiles the colours above fade into water, grass and parks (as low as 1.2:1,
+        // WCAG 1.4.11 asks 3:1), so the line and pins get a thin outline in a darker shade of their
+        // own hue: the status tones the widget uses for text (StatusTonesTest checks them against
+        // the light map's colours). The dark map already passes, so it stays as it was.
+        shade = if (dark) null else status.tone.contentLight,
+        stopShade = if (dark) null else DeliveryStatus.FROZEN.tone.contentLight,
+        selectedShade = if (dark) null else DeliveryStatus.IN_TRANSIT.tone.contentLight,
+        // White counts on a coloured bubble are 2.2-4.5:1 in both modes; a halo in the dark shade
+        // gives the digits their own background.
+        countHalo = status.tone.contentLight,
     )
     val fitPadding = with(density) {
         val side = (if (interactive) 72.dp else 36.dp).roundToPx()
@@ -460,7 +482,21 @@ private fun RouteMap(
     )
 }
 
-private class RoutePalette(val accent: Int, val stopFill: Int, val stopStroke: Int, val text: Int, val selected: Int)
+private class RoutePalette(
+    val accent: Int,
+    val stopFill: Int,
+    val stopStroke: Int,
+    val text: Int,
+    val selected: Int,
+    /** Outline of the line, the latest pin and its bubble; null for none. */
+    val shade: Int?,
+    /** Outline of the other pins and bubbles; null for none. */
+    val stopShade: Int?,
+    /** Edges of the selection ring; null for none. */
+    val selectedShade: Int?,
+    /** Halo behind the count on the latest stop's bubble. */
+    val countHalo: Int,
+)
 
 private fun addRoute(style: Style, stops: List<RouteStop>, c: RoutePalette) {
     val points = stops.map { it.point.toPoint() }
@@ -493,15 +529,29 @@ private fun addRoute(style: Style, stops: List<RouteStop>, c: RoutePalette) {
     val white = android.graphics.Color.WHITE
     fun latestOr(latest: Int, other: Int) = switchCase(holdsLatest, color(latest), color(other))
 
+    // Casing: a wider solid line underneath, showing 1 px each side of the dashed line.
+    c.shade?.let { shade ->
+        style.addLayer(LineLayer("courier-line-casing", SRC_LINE).withProperties(
+            lineColor(shade), lineWidth(5f), lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND),
+        ))
+    }
     style.addLayer(LineLayer("courier-line", SRC_LINE).withProperties(
         lineColor(c.accent), lineWidth(3f), lineOpacity(0.8f), lineDasharray(arrayOf(2f, 1.5f)),
         lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND),
     ))
-    style.addLayer(CircleLayer(LAYER_STOPS, SRC_STOPS).withFilter(all(not(isCluster), not(holdsLatest))).withProperties(
-        circleRadius(5f), circleColor(c.stopFill), circleStrokeColor(c.stopStroke), circleStrokeWidth(2f),
-    ))
+    // The latest stop's soft glow goes under the outlines, so it can't lighten them.
     style.addLayer(CircleLayer("courier-latest-halo", SRC_STOPS).withFilter(holdsLatest).withProperties(
         circleRadius(switchCase(isCluster, literal(18f), literal(14f))), circleColor(c.accent), circleOpacity(0.25f),
+    ))
+    // Each pin's outline: a disc 1.5 px wider than the pin (radius plus stroke) drawn under it.
+    if (c.shade != null && c.stopShade != null) {
+        style.addLayer(CircleLayer("courier-pin-casing", SRC_STOPS).withProperties(
+            circleRadius(switchCase(isCluster, literal(14.5f), holdsLatest, literal(11.5f), literal(8.5f))),
+            circleColor(latestOr(c.shade, c.stopShade)),
+        ))
+    }
+    style.addLayer(CircleLayer(LAYER_STOPS, SRC_STOPS).withFilter(all(not(isCluster), not(holdsLatest))).withProperties(
+        circleRadius(5f), circleColor(c.stopFill), circleStrokeColor(c.stopStroke), circleStrokeWidth(2f),
     ))
     style.addLayer(CircleLayer(LAYER_LATEST, SRC_STOPS).withFilter(all(not(isCluster), holdsLatest)).withProperties(
         circleRadius(7.5f), circleColor(c.accent), circleStrokeColor(white), circleStrokeWidth(2.5f),
@@ -517,11 +567,19 @@ private fun addRoute(style: Style, stops: List<RouteStop>, c: RoutePalette) {
         textFont(arrayOf("Noto Sans Bold")),
         textSize(12f),
         textColor(latestOr(white, c.text)),
+        textHaloColor(latestOr(c.countHalo, android.graphics.Color.TRANSPARENT)),
+        textHaloWidth(1.5f),
         textAllowOverlap(true),
         textIgnorePlacement(true),
     ))
     // A ring around the stop shown in the full-screen card; empty until the controller picks one.
     style.addSource(GeoJsonSource(SRC_SELECTED, FeatureCollection.fromFeatures(emptyList())))
+    // A wider ring under the selection ring, showing 1 px of the darker blue at each edge.
+    c.selectedShade?.let { shade ->
+        style.addLayer(CircleLayer("courier-selected-casing", SRC_SELECTED).withProperties(
+            circleRadius(14f), circleOpacity(0f), circleStrokeColor(shade), circleStrokeWidth(4.5f),
+        ))
+    }
     style.addLayer(CircleLayer("courier-selected", SRC_SELECTED).withProperties(
         circleRadius(15f), circleOpacity(0f), circleStrokeColor(c.selected), circleStrokeWidth(2.5f),
     ))

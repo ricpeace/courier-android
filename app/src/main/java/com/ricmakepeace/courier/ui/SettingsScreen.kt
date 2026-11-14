@@ -1,5 +1,7 @@
 package com.ricmakepeace.courier.ui
 
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Spacer
@@ -289,11 +291,14 @@ private fun LinkRow(
 @Composable
 private fun ChoiceRow(label: String, detail: String?, selected: Boolean, index: Int, count: Int, onClick: () -> Unit) {
     GroupCard(index = index, count = count) {
+        val interaction = remember { MutableInteractionSource() }
         ListRow(
             headline = label,
             supporting = detail,
             leading = { RadioButton(selected = selected, onClick = null) },
-            modifier = Modifier.selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
+            modifier = Modifier
+                .focusOutline(interaction, MaterialTheme.colorScheme.primary, LocalCardShape.current)
+                .selectable(selected, interaction, LocalIndication.current, role = Role.RadioButton, onClick = onClick),
         )
     }
 }

@@ -1,6 +1,8 @@
 package com.ricmakepeace.courier.ui
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,6 +17,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -41,9 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.graphics.Color
@@ -93,6 +94,12 @@ fun DeliveryListScreen(
             TopAppBar(
                 title = { if (headingGone) Text("Deliveries", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 actions = {
+                    // Pull to refresh is a drag; this does the same for a keyboard, a switch or a
+                    // finger that can't drag (WCAG 2.1.1, 2.5.7). Off while a refresh runs, as a pull
+                    // can't start a second one either; the pull indicator shows it's busy.
+                    if (state.hasKey) {
+                        IconButton(onClick = onRefresh, enabled = !state.refreshing) { Icon(Icons.Rounded.Refresh, "Refresh") }
+                    }
                     IconButton(onClick = onSettings) { Icon(Icons.Rounded.Settings, "Settings") }
                 },
                 scrollBehavior = scroll,
@@ -131,11 +138,7 @@ fun DeliveryListScreen(
                             Dates.updatedAgo(state.lastUpdated),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 16.dp).semantics {
-                                // Pull to refresh is a drag gesture; TalkBack and Switch Access users
-                                // can ask for a refresh from here, next to when it last happened.
-                                customActions = listOf(CustomAccessibilityAction("Refresh") { onRefresh(); true })
-                            },
+                            modifier = Modifier.padding(horizontal = 16.dp),
                         )
                     }
                 }
@@ -192,6 +195,7 @@ private fun LazyListScope.deliverySection(
 private fun DeliveryRow(d: Delivery, shortTexts: Map<String, String>, selected: Boolean, onClick: () -> Unit) {
     val days = Dates.daysUntil(d)?.takeIf { it >= 0 }
     val onCard = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface
+    val interaction = remember { MutableInteractionSource() }
     ListItem(
         headlineContent = { FittingText(d.description, shortTexts[d.description]) },
         supportingContent = {
@@ -220,7 +224,8 @@ private fun DeliveryRow(d: Delivery, shortTexts: Map<String, String>, selected: 
         } else cardListItemColors(),
         // On the list item itself, so its text and the click are a single accessibility node.
         modifier = Modifier
-            .clickable(role = Role.Button, onClick = onClick)
+            .focusOutline(interaction, MaterialTheme.colorScheme.primary, LocalCardShape.current)
+            .clickable(interaction, LocalIndication.current, role = Role.Button, onClick = onClick)
             // Only when true: "not selected" on every row of a phone's list would just be noise.
             .then(if (selected) Modifier.semantics { this.selected = true } else Modifier),
     )

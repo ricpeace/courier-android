@@ -108,7 +108,7 @@ class WidgetModelTest {
         assertEquals("1 delivered today", build(input(listOf(shoes, today, lamp))).footer(4))
     }
 
-    @Test fun shortTextsReplaceNamesAndUpdatesButNotWhatTalkBackReads() {
+    @Test fun shortTextsReplaceNamesAndUpdatesAndLeadWhatTalkBackReads() {
         val long = delivery(
             "Finish Dishwasher Cleaner, Lemon, For a Deep Clean",
             expected = "2026-11-17",
@@ -127,8 +127,11 @@ class WidgetModelTest {
         assertEquals("Finish Dishwasher Cleaner", row.name)
         assertEquals("Parcel is at the delivery depot", row.update)
         assertEquals("Tomorrow", row.whenShort)
+        // The short name is the start of the full one, so the full one already leads with what's
+        // shown; the short update isn't, so it goes first (WCAG 2.5.3, Voice Access).
         assertEquals(
             "Finish Dishwasher Cleaner, Lemon, For a Deep Clean. In transit. Expected tomorrow. " +
+                "Parcel is at the delivery depot, " +
                 "Your parcel is at the delivery depot and we'll let you know when it's out for delivery",
             row.description,
         )

@@ -427,7 +427,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 when (result) {
                     is BarcodeScanner.Result.Scanned -> onScanned(result.text, result.kind)
                     BarcodeScanner.Result.Ready -> _messages.send("Barcode scanner ready. Tap the scan button to scan.")
-                    BarcodeScanner.Result.Cancelled, BarcodeScanner.Result.TimedOut -> Unit
+                    BarcodeScanner.Result.Cancelled -> Unit
                     is BarcodeScanner.Result.Failed -> _messages.send(result.message)
                 }
             } finally {

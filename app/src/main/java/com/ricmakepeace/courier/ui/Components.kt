@@ -1,7 +1,11 @@
 package com.ricmakepeace.courier.ui
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.FocusInteraction
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -34,6 +38,24 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.invalidateDraw
+import androidx.compose.ui.platform.InspectorInfo
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.contentDescription
@@ -50,6 +72,7 @@ import com.ricmakepeace.courier.data.Dates
 import com.ricmakepeace.courier.data.Delivery
 import com.ricmakepeace.courier.data.DeliveryStatus
 import com.ricmakepeace.courier.data.icon
+import com.ricmakepeace.courier.data.spokenText
 
 /**
  * Widest a form (Add, Settings) gets beside the list: past this, lines get hard to follow and fields
@@ -80,16 +103,17 @@ internal const val PARCEL_URL = "https://parcelapp.net"
 @Composable
 fun StatusIcon(status: DeliveryStatus, size: Dp = 40.dp) {
     Box(
-        modifier = Modifier.size(size).clip(CircleShape).background(status.color),
+        modifier = Modifier.size(size).clip(CircleShape).background(status.circleColor),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(status.icon, contentDescription = status.label, tint = Color.White, modifier = Modifier.size(size * 0.55f))
+        Icon(status.icon, contentDescription = status.label, tint = status.textColor, modifier = Modifier.size(size * 0.55f))
     }
 }
 
 /**
  * [text], or [short] in its place when [text] wouldn't fit in [maxLines] (and [short] is known).
- * Both are laid out; only the one shown is placed. TalkBack always reads the full [text].
+ * Both are laid out; only the one shown is placed. TalkBack reads the full [text], led by the short
+ * one while that's what is on screen ([spokenText]), so Voice Access users can say what they see.
  */
 @Composable
 internal fun FittingText(
@@ -105,17 +129,20 @@ internal fun FittingText(
         return
     }
     val measurer = rememberTextMeasurer()
+    // Which one is on screen is only known once measured; the spoken text follows a frame later.
+    var shortShown by remember { mutableStateOf(false) }
     Layout(
         content = {
             Text(text, color = color, style = style, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
             Text(short, color = color, style = style, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
         },
-        modifier = modifier.clearAndSetSemantics { this.text = AnnotatedString(text) },
+        modifier = modifier.clearAndSetSemantics { this.text = AnnotatedString(if (shortShown) spokenText(short, text) else text) },
     ) { measurables, constraints ->
         val fits = !measurer.measure(
             text, style, maxLines = maxLines,
             constraints = Constraints(maxWidth = constraints.maxWidth),
         ).hasVisualOverflow
+        if (shortShown == fits) shortShown = !fits
         val shown = measurables[if (fits) 0 else 1].measure(constraints)
         layout(shown.width, shown.height) { shown.place(0, 0) }
     }
@@ -185,6 +212,85 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier) {
     )
 }
 
+/**
+ * The shape of the [GroupCard] a row sits on, so a row's focus outline follows the card's corners
+ * (the card clips anything outside them).
+ */
+internal val LocalCardShape = staticCompositionLocalOf<Shape> { RectangleShape }
+
+/**
+ * Draws a 2 dp outline in [color] (use `primary`: at least 3:1 on Courier's cards) just inside the
+ * bounds, in [shape], while [interactionSource] has focus. Material's own focus tint on a tonal card
+ * is faint (WCAG 2.4.7). Compose clickables only take focus from a keyboard or D-pad, never from a
+ * touch, so touch users never see it. Pass the same [interactionSource] to the `clickable`.
+ */
+internal fun Modifier.focusOutline(interactionSource: InteractionSource, color: Color, shape: Shape): Modifier =
+    this then FocusOutlineElement(interactionSource, color, shape)
+
+private data class FocusOutlineElement(
+    val interactionSource: InteractionSource,
+    val color: Color,
+    val shape: Shape,
+) : ModifierNodeElement<FocusOutlineNode>() {
+    override fun create() = FocusOutlineNode(interactionSource, color, shape)
+    override fun update(node: FocusOutlineNode) = node.update(interactionSource, color, shape)
+
+    // So Android Studio's Layout Inspector shows it like Compose's own modifiers.
+    override fun InspectorInfo.inspectableProperties() {
+        name = "focusOutline"
+        properties["color"] = color
+        properties["shape"] = shape
+    }
+}
+
+private class FocusOutlineNode(
+    private var interactionSource: InteractionSource,
+    private var color: Color,
+    private var shape: Shape,
+) : Modifier.Node(), DrawModifierNode {
+    private var focused = false
+    private var watching: Job? = null
+
+    override fun onAttach() = watch()
+
+    fun update(source: InteractionSource, color: Color, shape: Shape) {
+        this.color = color
+        this.shape = shape
+        if (source != interactionSource) {
+            interactionSource = source
+            if (isAttached) watch()
+        }
+        if (isAttached) invalidateDraw()
+    }
+
+    private fun watch() {
+        watching?.cancel()
+        focused = false
+        watching = coroutineScope.launch {
+            val foci = mutableListOf<FocusInteraction.Focus>()
+            interactionSource.interactions.collect { interaction ->
+                when (interaction) {
+                    is FocusInteraction.Focus -> foci += interaction
+                    is FocusInteraction.Unfocus -> foci -= interaction.focus
+                }
+                if (foci.isNotEmpty() != focused) {
+                    focused = foci.isNotEmpty()
+                    invalidateDraw()
+                }
+            }
+        }
+    }
+
+    override fun ContentDrawScope.draw() {
+        drawContent()
+        if (!focused) return
+        val width = 2.dp.toPx()
+        // Inset by half the stroke, so all of it is inside the clip of the card it sits on.
+        val outline = shape.createOutline(Size(size.width - width, size.height - width), layoutDirection, this)
+        translate(width / 2, width / 2) { drawOutline(outline, color, style = Stroke(width)) }
+    }
+}
+
 /** Large corners at the ends of a group, small ones where its items meet (Material 3 Expressive lists). */
 @Composable
 fun groupShape(index: Int, count: Int, joined: Boolean = false): Shape {
@@ -216,15 +322,17 @@ fun GroupCard(
     color: Color = MaterialTheme.colorScheme.surfaceContainer,
     content: @Composable () -> Unit,
 ) {
+    val shape = groupShape(index, count, joined)
     Surface(
-        shape = groupShape(index, count, joined),
+        shape = shape,
         color = color,
         modifier = modifier
             .padding(horizontal = 16.dp)
             .padding(bottom = if (index < count - 1 && !joined) 2.dp else 0.dp)
             .fillMaxWidth(),
-        content = content,
-    )
+    ) {
+        CompositionLocalProvider(LocalCardShape provides shape, content = content)
+    }
 }
 
 /** A single tonal card holding free-form content, padded like the list items around it. */
@@ -254,6 +362,7 @@ fun ListRow(
     onClick: (() -> Unit)? = null,
     enabled: Boolean = true,
 ) {
+    val interaction = remember { MutableInteractionSource() }
     ListItem(
         headlineContent = { Text(headline, color = headlineColor) },
         supportingContent = supporting?.let { { Text(it) } },
@@ -262,7 +371,11 @@ fun ListRow(
         colors = cardListItemColors(),
         // On the list item itself, so its text and the click are a single accessibility node.
         // Role.Button so TalkBack says what a double tap does, not just "double tap to activate".
-        modifier = if (onClick != null) modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick) else modifier,
+        modifier = if (onClick != null) {
+            modifier
+                .focusOutline(interaction, MaterialTheme.colorScheme.primary, LocalCardShape.current)
+                .clickable(interaction, LocalIndication.current, enabled = enabled, role = Role.Button, onClick = onClick)
+        } else modifier,
     )
 }
 

@@ -42,6 +42,6 @@ sealed interface ScanEvent {
     /** The scanner's screen was asked for. */
     data object Launched : ScanEvent
 
-    /** Done: scanned, cancelled, failed, timed out, or the Add screen was left. */
+    /** Done: scanned, cancelled, failed, or the Add screen was left. */
     data object Ended : ScanEvent
 }
