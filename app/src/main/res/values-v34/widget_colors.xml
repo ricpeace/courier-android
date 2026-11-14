@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 14+: the system's own Material 3 surface roles, exactly as the app's dynamic scheme. -->
+    <color name="widget_surface">@android:color/system_surface_light</color>
+    <color name="widget_surface_container">@android:color/system_surface_container_light</color>
+</resources>

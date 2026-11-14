@@ -1,0 +1,50 @@
+package com.ricmakepeace.courier.data
+
+import androidx.compose.ui.graphics.toArgb
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.pow
+
+/** WCAG contrast of the widget's status tones: text 4.5:1 on the row tiles, icons 3:1 on their circle. */
+class StatusTonesTest {
+
+    private fun luminance(argb: Int): Double {
+        fun channel(shift: Int): Double {
+            val c = ((argb shr shift) and 0xFF) / 255.0
+            return if (c <= 0.03928) c / 12.92 else ((c + 0.055) / 1.055).pow(2.4)
+        }
+        return 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+    }
+
+    private fun contrast(a: Int, b: Int): Double {
+        val (hi, lo) = listOf(luminance(a), luminance(b)).sortedDescending()
+        return (hi + 0.05) / (lo + 0.05)
+    }
+
+    // Row tiles: the fallback scheme's surfaceContainer, and the darkest/lightest wallpaper tones it
+    // can be (neutral tone 92-95 in light mode, tone 12-20 in dark mode), plus the widget surface.
+    private val lightBackgrounds = listOf(0xFFEDEDF9, 0xFFE6E6EE, 0xFFF0F0F7, 0xFFFAF8FF).map { it.toInt() }
+    private val darkBackgrounds = listOf(0xFF1D1F28, 0xFF303036, 0xFF1E1F25, 0xFF11131B).map { it.toInt() }
+
+    @Test fun whenTextIsReadableOnEveryBackground() {
+        for (status in DeliveryStatus.entries) {
+            val t = status.tone
+            for (bg in lightBackgrounds) assertTrue("$status light", contrast(t.contentLight, bg) >= 4.5)
+            for (bg in darkBackgrounds) assertTrue("$status dark", contrast(t.contentDark, bg) >= 4.5)
+        }
+    }
+
+    @Test fun secondaryTextIsReadableOnTheTiles() {
+        // The medium widget's "+2" and the update lines use onSurfaceVariant on the row tiles.
+        assertTrue(contrast(CourierLightColors.onSurfaceVariant.toArgb(), 0xFFEDEDF9.toInt()) >= 4.5)
+        assertTrue(contrast(CourierDarkColors.onSurfaceVariant.toArgb(), 0xFF1D1F28.toInt()) >= 4.5)
+    }
+
+    @Test fun iconsStandOutOnTheirCircle() {
+        for (status in DeliveryStatus.entries) {
+            val t = status.tone
+            assertTrue("$status light", contrast(t.contentLight, t.containerLight) >= 3.0)
+            assertTrue("$status dark", contrast(t.contentDark, t.containerDark) >= 3.0)
+        }
+    }
+}

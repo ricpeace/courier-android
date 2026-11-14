@@ -1,21 +1,95 @@
 package com.ricmakepeace.courier.data
 
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.time.temporal.ChronoUnit
+
+/**
+ * When a delivery is due or arrived, for a narrow space: [short] is shown ("Today", "Mon",
+ * "Until Thu", "20 Nov"), [spoken] is for TalkBack and the AI digest ("expected on Monday").
+ */
+data class WhenText(val short: String, val spoken: String)
 
 /** Plain-English dates for the screens and notifications (pure java.time, no Android UI). */
 object Dates {
     private val dayFormat get() = DateTimeFormatter.ofPattern("EEE d MMM")
     private val timeFormat get() = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
 
+    private val weekdayShort get() = DateTimeFormatter.ofPattern("EEE")
+    private val weekdayLong get() = DateTimeFormatter.ofPattern("EEEE")
+    private val dateShort get() = DateTimeFormatter.ofPattern("d MMM")
+    private val dateLong get() = DateTimeFormatter.ofPattern("d MMMM")
+
     /** Whole days from today until the expected date; null when unknown or already delivered. */
-    fun daysUntil(d: Delivery): Long? {
+    fun daysUntil(d: Delivery): Long? = daysUntil(d, LocalDate.now())
+
+    /** As [daysUntil], counting from [today]. */
+    fun daysUntil(d: Delivery, today: LocalDate): Long? {
         if (d.status == DeliveryStatus.DELIVERED) return null
         val start = d.expectedStart ?: return null
-        return ChronoUnit.DAYS.between(LocalDate.now(), start.dateTime.toLocalDate())
+        return ChronoUnit.DAYS.between(today, start.dateTime.toLocalDate())
     }
+
+    /**
+     * When it's due or arrived, as in the list's [Dates.expectedText] but short enough for a widget
+     * row: "Today", "Tomorrow", a weekday within the coming week, else "20 Nov". A date range that
+     * has started reads "Until Thu". Delivered: the day of the latest event. Null when unknown.
+     */
+    fun shortWhen(d: Delivery, today: LocalDate): WhenText? {
+        if (d.status == DeliveryStatus.DELIVERED) {
+            val day = DateParse.parse(d.latestEvent?.date)?.dateTime?.toLocalDate() ?: return null
+            return WhenText(shortDay(day, today, delivered = true), "delivered ${spokenDay(day, today, delivered = true)}")
+        }
+        val start = d.expectedStart?.dateTime?.toLocalDate() ?: return null
+        val end = d.expectedEnd?.dateTime?.toLocalDate()?.takeIf { it > start }
+        return when {
+            end == null || end < today -> WhenText(shortDay(end ?: start, today), "expected ${spokenDay(end ?: start, today)}")
+            start <= today -> WhenText("Until ${shortDay(end, today, midSentence = true)}", "expected by ${spokenDay(end, today, on = false)}")
+            ChronoUnit.DAYS.between(today, end) < 7 -> WhenText(
+                "${shortDay(start, today)}–${shortDay(end, today)}",
+                "expected ${spokenDay(start, today, on = false)} to ${spokenDay(end, today, on = false)}",
+            )
+            else -> WhenText("From ${shortDay(start, today, midSentence = true)}", "expected from ${spokenDay(start, today, on = false)}")
+        }
+    }
+
+    /** A weekday is clear within the coming week, or for a delivery that arrived, within the last one. */
+    private fun weekdayIsClear(days: Long, delivered: Boolean) = days in 2..6 || (delivered && days in -6..-2)
+
+    /**
+     * "Today", "Tomorrow", "Yesterday" (lower case [midSentence]), a weekday where that's clear
+     * (see [weekdayIsClear]), else "20 Nov".
+     */
+    private fun shortDay(date: LocalDate, today: LocalDate, midSentence: Boolean = false, delivered: Boolean = false): String {
+        val days = ChronoUnit.DAYS.between(today, date)
+        val relative = when (days) {
+            0L -> "Today"
+            1L -> "Tomorrow"
+            -1L -> "Yesterday"
+            else -> return date.format(if (weekdayIsClear(days, delivered)) weekdayShort else dateShort)
+        }
+        return if (midSentence) relative.lowercase() else relative
+    }
+
+    /** "today", "tomorrow", "yesterday", else "on Monday" / "on 20 November" ([on] = false drops the "on"). */
+    private fun spokenDay(date: LocalDate, today: LocalDate, on: Boolean = true, delivered: Boolean = false): String =
+        when (val days = ChronoUnit.DAYS.between(today, date)) {
+            0L -> "today"
+            1L -> "tomorrow"
+            -1L -> "yesterday"
+            else -> (if (on) "on " else "") + date.format(if (weekdayIsClear(days, delivered)) weekdayLong else dateLong)
+        }
+
+    /** A past moment for "updated …": the time if it was [today], "yesterday", else "12 Nov". */
+    fun shortMoment(moment: LocalDateTime, today: LocalDate, formatTime: (LocalTime) -> String): String =
+        when (ChronoUnit.DAYS.between(moment.toLocalDate(), today)) {
+            0L -> formatTime(moment.toLocalTime())
+            1L -> "yesterday"
+            else -> moment.toLocalDate().format(dateShort)
+        }
 
     private fun dayName(date: LocalDate): String = when (ChronoUnit.DAYS.between(LocalDate.now(), date)) {
         0L -> "today"

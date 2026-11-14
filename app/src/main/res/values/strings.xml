@@ -1,3 +1,16 @@
 <resources>
     <string name="app_name">Courier</string>
+    <!-- Home-screen widget (widget/). -->
+    <string name="widget_label">Deliveries</string>
+    <string name="widget_description">Your deliveries on the way, soonest first</string>
+    <!-- The widget picker's XML preview (res/layout/widget_preview.xml): made-up deliveries. -->
+    <string name="widget_preview_name_1">Running shoes</string>
+    <string name="widget_preview_update_1">Out for delivery with your driver</string>
+    <string name="widget_preview_when_1">Today</string>
+    <string name="widget_preview_name_2">Coffee grinder</string>
+    <string name="widget_preview_update_2">Ready to collect from the locker</string>
+    <string name="widget_preview_when_2">Until Thu</string>
+    <string name="widget_preview_name_3">Paperback books</string>
+    <string name="widget_preview_update_3">Arrived at the regional hub</string>
+    <string name="widget_preview_when_3">Sat</string>
 </resources>

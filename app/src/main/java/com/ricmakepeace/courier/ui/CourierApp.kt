@@ -71,7 +71,10 @@ fun CourierApp(vm: MainViewModel) {
         ) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refresh(userInitiated = false) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        vm.refresh(userInitiated = false)
+        vm.onResumed()
+    }
     LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
     LaunchedEffect(state.hasKey) {
         if (state.hasKey && state.notificationsEnabled) askForNotificationsIfNeeded()

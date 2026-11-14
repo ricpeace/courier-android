@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Widget surfaces where Android has no wallpaper colours (before 12): the app's fallback scheme (data/ColorSchemes.kt). The preview_* colours are the status tones (data/StatusTones.kt) for the XML preview. -->
+    <color name="widget_surface">#FAF8FF</color>
+    <color name="widget_surface_container">#EDEDF9</color>
+    <color name="widget_on_surface">#191B24</color>
+    <color name="widget_on_surface_variant">#434655</color>
+    <color name="widget_preview_orange">#8A4B00</color>
+    <color name="widget_preview_orange_container">#FFE2C2</color>
+    <color name="widget_preview_purple">#7A2AA6</color>
+    <color name="widget_preview_purple_container">#F3DAFF</color>
+    <color name="widget_preview_blue">#0051DF</color>
+    <color name="widget_preview_blue_container">#DCE2FF</color>
+</resources>

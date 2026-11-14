@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The "Deliveries" widget (widget/CourierWidget.kt). Placed at 4×2 (the next three deliveries) and
+  resizable down to 2×2 (the next one) or up to 4×4 (header, add button and summary line).
+  updatePeriodMillis is 0: the widget only redraws from the app's saved data, never on a timer,
+  so it can't spend Parcel's hourly API budget. Sizes: 70 × cells − 30 dp for launchers before 12.
+-->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:description="@string/widget_description"
+    android:initialLayout="@layout/glance_default_loading_layout"
+    android:minWidth="250dp"
+    android:minHeight="110dp"
+    android:minResizeWidth="110dp"
+    android:minResizeHeight="110dp"
+    android:previewImage="@drawable/widget_preview_image"
+    android:previewLayout="@layout/widget_preview"
+    android:resizeMode="horizontal|vertical"
+    android:targetCellWidth="4"
+    android:targetCellHeight="2"
+    android:updatePeriodMillis="0"
+    android:widgetCategory="home_screen"
+    tools:targetApi="31" />

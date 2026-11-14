@@ -5,19 +5,26 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.ricmakepeace.courier.data.AiDownload
 import com.ricmakepeace.courier.data.AiPrompts
+import com.ricmakepeace.courier.data.AiReply
 import com.ricmakepeace.courier.data.ApiException
 import com.ricmakepeace.courier.data.Carrier
 import com.ricmakepeace.courier.data.CarrierDetector
 import com.ricmakepeace.courier.data.Delivery
 import com.ricmakepeace.courier.data.DeliveryRepository
+import com.ricmakepeace.courier.data.Digest
+import com.ricmakepeace.courier.data.DigestCache
 import com.ricmakepeace.courier.data.ExtractedDelivery
 import com.ricmakepeace.courier.data.NewDelivery
 import com.ricmakepeace.courier.data.NotificationSettings
 import com.ricmakepeace.courier.data.OnDeviceAi
 import com.ricmakepeace.courier.data.RefreshResult
 import com.ricmakepeace.courier.data.RefreshSettings
+import com.ricmakepeace.courier.data.SavedDigest
 import com.ricmakepeace.courier.data.ShortTexts
 import com.ricmakepeace.courier.data.TrackingMatch
+import com.ricmakepeace.courier.data.valueOrNull
+import com.ricmakepeace.courier.data.worthAskingOnResume
+import com.ricmakepeace.courier.widget.CourierWidgets
 import com.ricmakepeace.courier.work.Notifier
 import com.ricmakepeace.courier.work.RefreshWorker
 import kotlinx.coroutines.CancellationException
@@ -27,12 +34,16 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
+import java.time.LocalDate
 
 /** Bytes downloaded so far and in all ([totalBytes] is 0 when AICore doesn't say). */
 data class AiDownloadProgress(val bytesDownloaded: Long = 0, val totalBytes: Long = 0)
@@ -119,6 +130,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val shortTexts = ShortTexts(File(app.filesDir, ShortTexts.FILE_NAME), ai::shorten)
 
+    /** The widget's AI summary line, written here (the widget only reads it). */
+    private val digests = DigestCache(File(app.filesDir, DigestCache.FILE_NAME))
+
+    /** Counts the app coming to the foreground: the AI only answers then, so its work is retried. */
+    private val resumes = MutableStateFlow(0)
+
+
     init {
         viewModelScope.launch {
             val cached = repo.cachedDeliveries()
@@ -131,29 +149,78 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         loadCarriers(force = false)
         syncBackgroundWork()
         checkAi()
-        watchShortTexts()
+        watchAi()
+        // The widget may be showing a picture from before an app update; and on Android 15+ the
+        // widget picker gets its preview from the app, published once while the app is open.
+        updateWidget()
+        viewModelScope.launch { CourierWidgets.publishPreviewIfNeeded(app) }
     }
 
     /**
-     * Keeps [UiState.shortTexts] up to date: shows what's already known as soon as the AI is
-     * switched on, and once it's ready asks it about long names and updates it hasn't seen.
-     * A new list (or the AI switching off) cancels a run in progress; finished answers are kept.
+     * The on-device AI's work, all done here while the app is open (AICore refuses apps in the
+     * background, and the widget never asks it):
+     * - keeps [UiState.shortTexts] up to date: shows what's already known as soon as the AI is
+     *   switched on, and once it's ready asks it about long names and updates it hasn't seen;
+     * - then writes the widget's digest for the deliveries on the way, if the saved one was for
+     *   another set (see [Digest]).
+     * A new list, the AI switching off or the app coming back to the foreground cancels a run in
+     * progress and starts again; finished answers are kept, so a rerun only asks about what's new.
      */
-    private fun watchShortTexts() {
+    private fun watchAi() {
         viewModelScope.launch {
-            _state
-                .map { s -> Triple(s.aiEnabled, s.aiAvailable, if (s.aiAvailable) ShortTexts.wanted(s.visibleDeliveries) else emptyList()) }
+            val work = _state
+                .map { s -> Triple(s.aiEnabled, s.aiAvailable, if (s.aiAvailable) s.visibleDeliveries else emptyList()) }
                 .distinctUntilChanged()
-                .collectLatest { (enabled, available, wanted) ->
+            combine(work, resumes) { w, _ -> w }
+                .collectLatest { (enabled, available, deliveries) ->
                     if (!enabled) {
                         _state.update { it.copy(shortTexts = emptyMap()) }
                         return@collectLatest
                     }
                     val known = shortTexts.known()
                     _state.update { it.copy(shortTexts = known) }
-                    if (available) shortTexts.fill(wanted) { all -> _state.update { it.copy(shortTexts = all) } }
+                    if (!available) return@collectLatest
+                    // Each saved answer reaches the widget at once (updates are conflated), even if
+                    // this run is cancelled before it finishes.
+                    shortTexts.fill(ShortTexts.wanted(deliveries)) { all ->
+                        _state.update { it.copy(shortTexts = all) }
+                        updateWidget()
+                    }
+                    if (fillDigest(deliveries)) updateWidget()
                 }
         }
+    }
+
+    /** Asks the AI for a digest of [deliveries] unless the saved one is for them already. True when a new one was saved. */
+    private suspend fun fillDigest(deliveries: List<Delivery>): Boolean {
+        val today = LocalDate.now()
+        if (Digest.activeInOrder(deliveries, today).size < Digest.MIN_DELIVERIES) return false
+        val known = shortTexts.known()
+        val fingerprint = Digest.fingerprint(deliveries, today, known)
+        if (digests.read()?.fingerprint == fingerprint) return false
+        // Empty = the answer failed the checks: kept, so the same deliveries aren't asked about again.
+        val text = ai.digest(Digest.facts(deliveries, known, today)) ?: return false
+        digests.save(SavedDigest(fingerprint, text))
+        return text.isNotEmpty()
+    }
+
+    /** The app came to the foreground (ON_RESUME). */
+    fun onResumed() {
+        resumes.update { it + 1 }
+        // Picks up a change of font size (which sets how many rows fit) when the app is next opened.
+        updateWidget()
+        // A check made while the app wasn't in front can't have got a yes: ask again now it is.
+        val s = _state.value
+        if (s.aiEnabled && !s.aiAvailable && !s.aiChecking && s.aiDownload == null) checkAi()
+    }
+
+    /**
+     * Redraws the home-screen widget from the saved data, soon. Requests are conflated app-wide
+     * (see [CourierWidgets.requestUpdate]), so a burst becomes one or two redraws and one that's
+     * pending isn't lost when this view model is cleared.
+     */
+    private fun updateWidget() {
+        CourierWidgets.requestUpdate(getApplication())
     }
 
     private var refreshJob: Job? = null
@@ -196,6 +263,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(deliveries = result.current, cacheLoaded = true, lastUpdated = repo.lastUpdated) }
         syncBackgroundWork() // fresh data can change the smart-mode plan
         syncLiveUpdates() // e.g. remove the live card once you've seen it's delivered
+        updateWidget()
     }
 
     private fun syncLiveUpdates() {
@@ -232,6 +300,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (changed) it.copy(hasKey = repo.apiKey != null, deliveries = emptyList(), cacheLoaded = true, lastUpdated = 0)
                 else it.copy(hasKey = repo.apiKey != null)
             }
+            updateWidget()
             syncBackgroundWork()
             refresh(userInitiated = true)
         }
@@ -243,6 +312,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             repo.signOut()
             Notifier.cancelAll(getApplication())
             _state.update { it.copy(hasKey = false, deliveries = emptyList(), lastUpdated = 0) }
+            updateWidget() // "Connect Courier to Parcel"
             syncBackgroundWork()
         }
     }
@@ -297,6 +367,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _openRequest.value = id
     }
 
+    /** Opens the Add delivery screen, empty (the widget's add button). */
+    fun openAdd() {
+        _addPrefill.value = TrackingMatch("", null)
+    }
+
     fun consumeOpenRequest() {
         _openRequest.value = null
     }
@@ -324,7 +399,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         aiJob?.cancel()
         _aiSuggestion.value = null
         aiJob = viewModelScope.launch {
-            val found = ai.extractDeliveryDetails(text, _state.value.carriers)
+            val resumesBefore = resumes.value
+            var reply = ai.extractDeliveryDetailsReply(text, _state.value.carriers)
+            // Asked before the app was in front (e.g. a share that started Courier): ask again once it
+            // has come to the foreground, for up to SHARE_RESUME_WAIT_MS. AICore busy or out of quota
+            // while the app is open isn't helped by waiting, so that falls straight through.
+            if (reply.worthAskingOnResume(ai.isInForegroundNow())) {
+                val resumed = withTimeoutOrNull(SHARE_RESUME_WAIT_MS) { resumes.first { it > resumesBefore } }
+                if (resumed != null) reply = ai.extractDeliveryDetailsReply(text, _state.value.carriers)
+            }
+            val found = reply.valueOrNull
             if (found != null) _aiSuggestion.value = found
             if (found?.trackingNumber == null && messageIfNoNumber != null) _messages.send(messageIfNoNumber)
         }
@@ -339,6 +423,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setOnDeviceAi(enabled: Boolean) {
         repo.onDeviceAiEnabled = enabled
         _state.update { it.copy(aiEnabled = enabled) }
+        updateWidget() // short names and the digest show only while it's on
         if (!enabled) {
             clearAiSuggestion()
             downloadJob?.cancel()
@@ -419,5 +504,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             else RefreshWorker.cancel(ctx)
             _state.update { it.copy(nextCheckAt = repo.nextCheckAt) }
         }
+    }
+
+    private companion object {
+        /** How long a share refused because the app wasn't in front waits for it to come to the front. */
+        const val SHARE_RESUME_WAIT_MS = 10_000L
     }
 }

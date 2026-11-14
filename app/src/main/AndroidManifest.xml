@@ -39,6 +39,30 @@
             android:name=".work.NotificationActionReceiver"
             android:exported="false" />
 
+        <!-- The "Deliveries" home-screen widget (widget/). -->
+        <receiver
+            android:name=".widget.CourierWidgetReceiver"
+            android:exported="false"
+            android:label="@string/widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/courier_widget_info" />
+        </receiver>
+
+        <!-- Redraws the widget just after midnight and when the time, time zone or language changes. -->
+        <receiver
+            android:name=".widget.WidgetClockReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.LOCALE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
         <!-- Re-plans the background check after an update, without opening the app. -->
         <receiver
             android:name=".work.PackageReplacedReceiver"

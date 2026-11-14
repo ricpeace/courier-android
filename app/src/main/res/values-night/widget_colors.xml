@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark mode of values/widget_colors.xml. -->
+    <color name="widget_surface">#11131B</color>
+    <color name="widget_surface_container">#1D1F28</color>
+    <color name="widget_on_surface">#E1E1EE</color>
+    <color name="widget_on_surface_variant">#C3C5D8</color>
+    <color name="widget_preview_orange">#FFB86E</color>
+    <color name="widget_preview_orange_container">#693C00</color>
+    <color name="widget_preview_purple">#E4B4FF</color>
+    <color name="widget_preview_purple_container">#5F1388</color>
+    <color name="widget_preview_blue">#B5C4FF</color>
+    <color name="widget_preview_blue_container">#003DA8</color>
+</resources>

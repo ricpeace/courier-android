@@ -100,6 +100,12 @@ class ShortTexts internal constructor(
 
     companion object {
         const val FILE_NAME = "short_texts.json"
+
+        /**
+         * For readers that must never ask the AI (the home-screen widget): [known] works as usual,
+         * [fill] finds no answers and keeps nothing.
+         */
+        fun readOnly(file: File): ShortTexts = ShortTexts(file, { _, _ -> null })
         internal const val MAX_ENTRIES = 500
         private const val DAY_MS = 24 * 60 * 60_000L
 

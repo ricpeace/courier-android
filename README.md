@@ -21,10 +21,15 @@ official API (Premium). Same account as Parcel on your Mac and iPhone, so everyt
   is out for delivery
 - Choose how often to check (15 min to daily at a set time), with an optional smart mode that
   switches to every 15 minutes while a delivery is out for delivery or due within 3 hours
+- A "Deliveries" home-screen widget (2×2 up to 4×4): the next delivery, or the next few with when
+  they're due, plus an add button and a summary line at 4×4. Tap a delivery to open it. It only shows
+  what the app already has, so it never uses up Parcel's hourly limit, and it follows your wallpaper
+  colours and dark mode
 - Optional on-device AI (Settings, off by default): on phones with Gemini Nano, it fills in the
   description and postcode from a shared dispatch email, shortens long delivery names and updates
-  that would otherwise be cut off, and places depot names the map can't find. Nothing leaves the phone, and on
-  phones without it the app behaves exactly the same
+  that would otherwise be cut off, writes the widget's one-line summary, and places depot names the
+  map can't find. It only runs while the app is open. Nothing leaves the phone, and on phones without
+  it the app behaves exactly the same
 
 Editing, renaming and deleting aren't in Parcel's API: use the Mac app or web.parcelapp.net.
 
@@ -50,6 +55,7 @@ Editing, renaming and deleting aren't in Parcel's API: use the Mac app or web.pa
 ## Project layout
 - `data/` — Parcel API client, JSON parsing, cache and rate limiting
 - `work/` — background check and notifications
+- `widget/` — the home-screen widget (Jetpack Glance); reads the app's saved data only
 - `ui/` — screens (list, detail, add, settings) and theme
 
 ## Testing notifications without Parcel

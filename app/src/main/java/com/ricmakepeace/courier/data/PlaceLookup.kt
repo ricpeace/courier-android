@@ -90,7 +90,8 @@ class PlaceLookup private constructor(context: Context) {
     /**
      * Names the geocoder couldn't place ("LANGLEY HWDC") get one more try under the town the
      * on-device AI suggests, if the user turned it on and the phone has it. Otherwise this returns
-     * straight away: [OnDeviceAi.isAvailable] is false without asking anything.
+     * straight away: [OnDeviceAi.availability] says so without asking anything. A name the AI
+     * couldn't be asked about now (the app wasn't in front) isn't kept as a miss, so it's tried again.
      */
     private suspend fun retryWithAi(
         geocoder: Geocoder,
@@ -98,15 +99,27 @@ class PlaceLookup private constructor(context: Context) {
         names: List<String>,
     ): List<Pair<String, List<GeoPoint>>> {
         val missed = results.filter { it.second.isEmpty() }.map { it.first }.take(MAX_AI_RETRIES)
-        if (missed.isEmpty() || !ai.isAvailable()) return results
+        if (missed.isEmpty()) return results
+        when (ai.availability()) {
+            AiAvailability.NO -> return results
+            // The AI is on but couldn't be asked just now: don't remember these misses, so it gets its go next time.
+            AiAvailability.NOT_NOW -> return results.filter { it.second.isNotEmpty() }
+            AiAvailability.READY -> Unit
+        }
         val found = HashMap<String, List<GeoPoint>>()
+        val notAsked = HashSet<String>()
         for (name in missed) {
             val i = names.indexOf(name)
             val adjacent = if (i < 0) emptyList() else names.subList((i - 2).coerceAtLeast(0), i) + names.subList(i + 1, (i + 3).coerceAtMost(names.size))
-            val better = ai.normalizeHubLocation(name, adjacent) ?: continue
+            val better = when (val reply = ai.normalizeHubLocationReply(name, adjacent)) {
+                AiReply.NotNow -> { notAsked += name; continue }
+                AiReply.NoAnswer -> continue
+                is AiReply.Answered -> reply.value ?: continue
+            }
             runCatching { geocode(geocoder, better) }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { found[name] = it }
         }
-        return if (found.isEmpty()) results else results.map { (name, points) -> name to (found[name] ?: points) }
+        if (found.isEmpty() && notAsked.isEmpty()) return results
+        return results.filter { it.first !in notAsked }.map { (name, points) -> name to (found[name] ?: points) }
     }
 
     private suspend fun loadedCache(): MutableMap<String, Entry> =

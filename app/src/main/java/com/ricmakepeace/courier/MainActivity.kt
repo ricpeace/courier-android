@@ -36,6 +36,11 @@ class MainActivity : ComponentActivity() {
             viewModel.openDelivery(it)
             intent.removeExtra(EXTRA_DELIVERY_ID)
         }
+        // The widget's add button.
+        if (intent.getBooleanExtra(EXTRA_ADD_DELIVERY, false)) {
+            intent.removeExtra(EXTRA_ADD_DELIVERY)
+            viewModel.openAdd()
+        }
         if (intent.action == Intent.ACTION_SEND && intent.type?.startsWith("text/") == true) {
             val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
             // Clear it so recreating the activity doesn't handle the same share twice.
@@ -47,5 +52,8 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_DELIVERY_ID = "delivery_id"
+
+        /** Opens the Add delivery screen (the widget's add button). */
+        const val EXTRA_ADD_DELIVERY = "add_delivery"
     }
 }

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark mode of values-v34/widget_colors.xml. -->
+    <color name="widget_surface">@android:color/system_surface_dark</color>
+    <color name="widget_surface_container">@android:color/system_surface_container_dark</color>
+</resources>

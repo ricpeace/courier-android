@@ -42,6 +42,13 @@ android {
     buildFeatures {
         compose = true
     }
+
+    testOptions {
+        // Only for Glance's render tests (widget/WidgetContentTest): its unit-test host fills an
+        // android.os.Bundle with the widget's options, and on the plain JVM that's a stub that
+        // throws. No other test needs or should rely on it (they don't touch Android classes).
+        unitTests.isReturnDefaultValues = true
+    }
 }
 
 dependencies {
@@ -55,14 +62,20 @@ dependencies {
     implementation("androidx.core:core-ktx:1.19.1")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
+    // ProcessLifecycleOwner: whether the app is opening or open, for the on-device AI's foreground gate.
+    implementation("androidx.lifecycle:lifecycle-process:2.11.0")
     implementation("androidx.work:work-runtime-ktx:2.12.0")
     implementation("org.maplibre.gl:android-sdk:13.7.1")
     // On-device Gemini Nano through Android AICore. Optional at runtime: see data/OnDeviceAi.kt.
     implementation("com.google.mlkit:genai-prompt:1.0.0-beta5")
+    // Home-screen widget (widget/). Newest stable Glance; 1.3.0 is still alpha.
+    implementation("androidx.glance:glance-appwidget:1.2.0")
+    implementation("androidx.glance:glance-material3:1.2.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20250517")
+    testImplementation("androidx.glance:glance-appwidget-testing:1.2.0")
 
     // The on-device Gemini Nano eval (androidTest/.../OnDeviceAiEvalTest.kt); runs on a phone.
     androidTestImplementation("androidx.test:runner:1.7.0")

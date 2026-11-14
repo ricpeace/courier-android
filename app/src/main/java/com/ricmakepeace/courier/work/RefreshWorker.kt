@@ -11,6 +11,7 @@ import androidx.work.WorkerParameters
 import com.ricmakepeace.courier.data.DeliveryRepository
 import com.ricmakepeace.courier.data.NotificationRules
 import com.ricmakepeace.courier.data.RefreshPlanner
+import com.ricmakepeace.courier.widget.CourierWidgets
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDateTime
@@ -42,7 +43,11 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         }
         try {
             val result = repo.refresh(force = false, reserve = 6, minAgeMs = 10 * 60_000L)
-            if (result != null) Notifier.onRefreshed(applicationContext, result.previous, result.current)
+            if (result != null) {
+                // First, and on its own: a problem posting notifications mustn't leave the widget stale.
+                CourierWidgets.updateAll(applicationContext)
+                Notifier.onRefreshed(applicationContext, result.previous, result.current)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

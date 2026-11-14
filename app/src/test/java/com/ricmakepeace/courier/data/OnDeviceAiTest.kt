@@ -1,6 +1,7 @@
 package com.ricmakepeace.courier.data
 
 import com.google.mlkit.genai.common.FeatureStatus
+import com.google.mlkit.genai.common.GenAiException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
@@ -56,6 +57,8 @@ class OnDeviceAiTest {
         enabled: Boolean = true,
         now: () -> Long = { 0L },
         onCreate: () -> Unit = {},
+        inForeground: () -> Boolean = { true },
+        awaitForeground: suspend () -> Boolean = { inForeground() },
     ) = OnDeviceAi(
         enabled = { enabled },
         engineFactory = { onCreate(); engine },
@@ -63,6 +66,8 @@ class OnDeviceAiTest {
         generateTimeoutMs = 200,
         now = now,
         log = { _, _ -> },
+        inForeground = inForeground,
+        awaitForeground = awaitForeground,
     )
 
     private suspend fun assertAllNull(ai: OnDeviceAi) {
@@ -81,6 +86,191 @@ class OnDeviceAiTest {
         assertAllNull(ai)
         assertEquals(0, created)
         assertEquals(0, engine.statusCalls)
+    }
+
+    // --- Foreground only (AICore refuses apps in the background) ------------------------------
+
+    @Test fun inTheBackgroundAiCoreIsNeverAskedAndNothingTrips() = runBlocking {
+        var foreground = false
+        val engine = FakeEngine(answer = { "Finish Dishwasher Cleaner" })
+        val ai = ai(engine, inForeground = { foreground })
+        assertFalse(ai.isAvailable())
+        repeat(OnDeviceAi.MAX_FAILURES + 1) { assertAllNull(ai) }
+        assertEquals(0, engine.statusCalls)
+        assertEquals(0, engine.generateCalls)
+        assertFalse(ai.isTripped)
+        foreground = true // the app is opened: everything works
+        assertTrue(ai.isAvailable())
+        assertEquals("Finish Dishwasher Cleaner", ai.shorten(ShortKind.NAME, longName))
+    }
+
+    @Test fun goingToTheBackgroundAfterTheCheckStillAsksNothing() = runBlocking {
+        var foreground = true
+        val engine = FakeEngine(answer = { "Finish Dishwasher Cleaner" })
+        val ai = ai(engine, inForeground = { foreground })
+        assertTrue(ai.isAvailable())
+        foreground = false
+        assertNull(ai.shorten(ShortKind.NAME, longName))
+        assertEquals(0, engine.generateCalls)
+        assertFalse(ai.isTripped)
+    }
+
+    @Test fun failuresAfterTheAppLeftTheForegroundDontCount() = runBlocking {
+        var foreground = true
+        val engine = FakeEngine(answer = {
+            foreground = false // the user leaves mid-request; AICore stops answering
+            awaitCancellation()
+        })
+        val ai = ai(engine, inForeground = { foreground })
+        repeat(OnDeviceAi.MAX_FAILURES + 1) {
+            foreground = true
+            assertNull(ai.shorten(ShortKind.NAME, longName))
+        }
+        assertFalse(ai.isTripped)
+    }
+
+    @Test fun aRefusalByTheGateIsNotNowSoNothingNegativeIsKept() = runBlocking {
+        var foreground = false
+        val engine = FakeEngine(answer = { prompt ->
+            when {
+                "Title:" in prompt -> "Finish Dishwasher Cleaner"
+                "scan location" in prompt -> "Langley, United Kingdom"
+                else -> """{"trackingNumber": "AB123456789GB"}"""
+            }
+        })
+        val ai = ai(engine, inForeground = { foreground })
+        assertEquals(AiAvailability.NOT_NOW, ai.availability())
+        assertEquals(AiReply.NotNow, ai.extractDeliveryDetailsReply(dispatchEmail, carriers))
+        assertEquals(AiReply.NotNow, ai.normalizeHubLocationReply("LANGLEY HWDC", emptyList()))
+        // ShortTexts keeps nothing for a refusal (not even "no shorter version"), so it asks again later.
+        val texts = ShortTexts(java.io.File.createTempFile("short", ".json").apply { delete(); deleteOnExit() }, ai::shorten)
+        texts.fill(listOf(ShortKind.NAME to longName)) {}
+        assertTrue(texts.known().isEmpty())
+        assertEquals(0, engine.generateCalls)
+
+        foreground = true
+        assertEquals(AiAvailability.READY, ai.availability())
+        assertEquals("Langley, United Kingdom", ai.normalizeHubLocationReply("LANGLEY HWDC", emptyList()).valueOrNull)
+        texts.fill(listOf(ShortKind.NAME to longName)) {}
+        assertEquals(mapOf(longName to "Finish Dishwasher Cleaner"), texts.known())
+    }
+
+    @Test fun aShareWaitsForAResumeOnlyWhenTheAppWasntInFront() = runBlocking {
+        // A cold start: the gate refused because the app wasn't in front yet.
+        val background = ai(FakeEngine(), inForeground = { false })
+        val refused = background.extractDeliveryDetailsReply(dispatchEmail, carriers)
+        assertTrue(refused.worthAskingOnResume(background.isInForegroundNow()))
+        // AICore busy (or out of quota) while the app is open: no point waiting, fall through.
+        val busy = ai(FakeEngine(answer = { throw AiNotNowException(GenAiException(null, GenAiException.ErrorCode.BUSY)) }))
+        val declined = busy.extractDeliveryDetailsReply(dispatchEmail, carriers)
+        assertEquals(AiReply.NotNow, declined)
+        assertFalse(declined.worthAskingOnResume(busy.isInForegroundNow()))
+        // An answer, or no answer at all, is never worth waiting for.
+        assertFalse(AiReply.Answered(null).worthAskingOnResume(false))
+        assertFalse(AiReply.NoAnswer.worthAskingOnResume(false))
+    }
+
+    @Test fun anUnusableAnswerIsAnsweredNotNotNow() = runBlocking {
+        val ai = ai(FakeEngine(answer = { "UNKNOWN" }))
+        assertEquals(AiReply.Answered(null), ai.normalizeHubLocationReply("LANGLEY HWDC", emptyList()))
+        assertEquals(AiReply.NoAnswer, ai(FakeEngine(answer = { null })).normalizeHubLocationReply("LANGLEY HWDC", emptyList()))
+    }
+
+    // --- ForegroundGate --------------------------------------------------------------------
+
+    @Test fun gateSaysYesAtOnceWhenTheImportanceIsForeground() = runBlocking {
+        var checks = 0
+        val gate = ForegroundGate({ checks++; true }, { false }, { true })
+        assertTrue(gate.await())
+        assertEquals(1, checks)
+    }
+
+    @Test fun gateWaitsForTheImportanceOnAColdStart() = runBlocking {
+        var checks = 0
+        // A share started the app: no activity has started yet and the importance lags a moment.
+        val gate = ForegroundGate({ ++checks >= 4 }, processStarted = { false }, everStarted = { false }, maxWaitMs = 1_000, pollMs = 5)
+        assertTrue(gate.await())
+        assertEquals(4, checks)
+    }
+
+    @Test fun gateWaitsWhileTheAppIsOpenButGivesUp() = runBlocking {
+        val gate = ForegroundGate({ false }, processStarted = { true }, everStarted = { true }, maxWaitMs = 100, pollMs = 5)
+        val started = System.nanoTime()
+        assertFalse(gate.await())
+        val ms = (System.nanoTime() - started) / 1_000_000
+        assertTrue("waited $ms ms", ms in 90..1_000)
+    }
+
+    @Test fun gateRefusesAtOnceInTheBackgroundAfterTheAppWasOpen() = runBlocking {
+        var checks = 0
+        val gate = ForegroundGate({ checks++; false }, processStarted = { false }, everStarted = { true }, maxWaitMs = 10_000, pollMs = 5)
+        val started = System.nanoTime()
+        assertFalse(gate.await())
+        assertTrue((System.nanoTime() - started) / 1_000_000 < 500)
+        assertEquals(1, checks)
+    }
+
+    @Test fun mlKitNotNowErrorsBecomeAiNotNowException() {
+        for (code in listOf(
+            GenAiException.ErrorCode.BACKGROUND_USE_BLOCKED,
+            GenAiException.ErrorCode.BUSY,
+            GenAiException.ErrorCode.PER_APP_BATTERY_USE_QUOTA_EXCEEDED,
+        )) {
+            val e = GenAiException(null, code)
+            try {
+                notNowAware<Unit> { throw java.util.concurrent.ExecutionException(e) }
+                fail("no exception for $code")
+            } catch (thrown: AiNotNowException) {
+                assertTrue(thrown.cause === e)
+            }
+        }
+        val real = GenAiException(null, GenAiException.ErrorCode.NOT_AVAILABLE)
+        try {
+            notNowAware<Unit> { throw real }
+            fail("no exception")
+        } catch (thrown: GenAiException) {
+            assertTrue(thrown === real) // a real failure stays one
+        }
+        assertEquals(42, notNowAware { 42 })
+    }
+
+    @Test fun aiCoreSayingNotNowNeverTripsTheBreaker() = runBlocking {
+        var notNow = true
+        val engine = FakeEngine(answer = {
+            if (notNow) throw AiNotNowException(GenAiException(null, GenAiException.ErrorCode.BACKGROUND_USE_BLOCKED)) else "Finish Dishwasher Cleaner"
+        })
+        val ai = ai(engine)
+        repeat(OnDeviceAi.MAX_FAILURES * 2) { assertNull(ai.shorten(ShortKind.NAME, longName)) }
+        assertFalse(ai.isTripped)
+        assertTrue(ai.isAvailable())
+        notNow = false
+        assertEquals("Finish Dishwasher Cleaner", ai.shorten(ShortKind.NAME, longName))
+    }
+
+    @Test fun notNowFromTheStatusCheckIsNoVerdict() = runBlocking {
+        var notNow = true
+        val engine = FakeEngine(status = {
+            if (notNow) throw AiNotNowException(GenAiException(null, GenAiException.ErrorCode.BACKGROUND_USE_BLOCKED)) else FeatureStatus.AVAILABLE
+        })
+        val ai = ai(engine)
+        assertFalse(ai.isAvailable())
+        assertFalse(ai.isTripped)
+        assertNull(ai.problem)
+        notNow = false
+        assertTrue(ai.isAvailable()) // asked again straight away
+        assertEquals(2, engine.statusCalls)
+    }
+
+    @Test fun onlyBackgroundBusyAndQuotaErrorsCountAsNotNow() {
+        for (code in listOf(GenAiException.ErrorCode.BACKGROUND_USE_BLOCKED, GenAiException.ErrorCode.BUSY, GenAiException.ErrorCode.PER_APP_BATTERY_USE_QUOTA_EXCEEDED)) {
+            val e = GenAiException(null, code)
+            assertTrue("$code", notNowCause(e) === e)
+            assertTrue("$code wrapped", notNowCause(java.util.concurrent.ExecutionException(e)) === e)
+        }
+        for (code in listOf(GenAiException.ErrorCode.NOT_AVAILABLE, GenAiException.ErrorCode.UNKNOWN, GenAiException.ErrorCode.REQUEST_TOO_LARGE)) {
+            assertNull("$code", notNowCause(GenAiException(null, code)))
+        }
+        assertNull(notNowCause(IllegalStateException("AICore not installed")))
     }
 
     @Test fun unavailableTripsTheBreakerAndIsAskedOnce() = runBlocking {
