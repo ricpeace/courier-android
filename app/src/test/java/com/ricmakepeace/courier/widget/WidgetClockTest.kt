@@ -1,6 +1,7 @@
 package com.ricmakepeace.courier.widget
 
 import android.content.Intent
+import com.ricmakepeace.courier.data.TimeZones
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -38,10 +39,10 @@ class WidgetClockTest {
     }
 
     @Test fun anUnknownZoneFallsBackToTheSystemsNotGmt() {
-        assertEquals("Europe/Paris", WidgetClock.zoneFor("Europe/Paris")?.id)
-        assertEquals("GMT", WidgetClock.zoneFor("GMT")?.id)
-        assertNull(WidgetClock.zoneFor("Mars/Olympus_Mons"))
-        assertNull(WidgetClock.zoneFor(null))
+        assertEquals("Europe/Paris", TimeZones.zoneFor("Europe/Paris")?.id)
+        assertEquals("GMT", TimeZones.zoneFor("GMT")?.id)
+        assertNull(TimeZones.zoneFor("Mars/Olympus_Mons"))
+        assertNull(TimeZones.zoneFor(null))
     }
 
     @Test fun theReceiverOnlyActsOnClockBroadcasts() {

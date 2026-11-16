@@ -21,7 +21,7 @@ class PackageReplacedReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.Default).launch {
             try {
                 val repo = DeliveryRepository.get(app)
-                if (repo.apiKey != null && repo.notificationsEnabled) RefreshWorker.schedule(app)
+                if (RefreshWorker.checksAreOn(repo.apiKey != null, repo.notificationsEnabled)) RefreshWorker.schedule(app)
             } catch (_: Exception) {
                 // The app re-plans on its next start anyway.
             } finally {

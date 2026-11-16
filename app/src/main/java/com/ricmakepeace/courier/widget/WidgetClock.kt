@@ -5,13 +5,12 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.os.Build
+import com.ricmakepeace.courier.data.TimeZones
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.ZonedDateTime
-import java.util.TimeZone
 
 /**
  * Keeps the widget's relative dates right ("Today" becomes "Yesterday" at midnight) without the
@@ -44,14 +43,6 @@ internal object WidgetClock {
         context.getSystemService(AlarmManager::class.java)?.cancel(intent(context))
     }
 
-    /**
-     * The zone to make the default after a time-zone change: the broadcast's [id], or null (Java
-     * then reads the system's zone again) when it's missing or unknown, rather than the GMT
-     * [TimeZone.getTimeZone] gives for an id it doesn't know.
-     */
-    fun zoneFor(id: String?): TimeZone? =
-        id?.let { TimeZone.getTimeZone(it) }?.takeIf { it.id == id }
-
     /** The broadcasts [WidgetClockReceiver] acts on: our midnight alarm and the system's clock changes. */
     fun isRelevant(action: String?): Boolean = action in setOf(
         ACTION_MIDNIGHT,
@@ -77,8 +68,7 @@ class WidgetClockReceiver : BroadcastReceiver() {
             // This process may still have the old zone cached: take the new one now, so both the
             // redraw and the re-armed midnight alarm use it.
             // (Before Android 11 there's no public extra; null makes Java read the system's zone again.)
-            val id = if (Build.VERSION.SDK_INT >= 30) intent.getStringExtra(Intent.EXTRA_TIMEZONE) else null
-            TimeZone.setDefault(WidgetClock.zoneFor(id))
+            TimeZones.adoptFrom(intent)
         }
         val app = context.applicationContext
         val pending = goAsync()

@@ -616,7 +616,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun syncBackgroundWork() {
         val ctx = getApplication<Application>()
         viewModelScope.launch {
-            if (keySaved && repo.notificationsEnabled) RefreshWorker.schedule(ctx)
+            if (RefreshWorker.checksAreOn(keySaved, repo.notificationsEnabled)) RefreshWorker.schedule(ctx)
             else RefreshWorker.cancel(ctx)
             _state.update { it.copy(nextCheckAt = repo.nextCheckAt) }
         }

@@ -63,6 +63,9 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         private const val OLD_PERIODIC_NAME = "parcel-refresh" // used by the first version
         private val MIN_GAP: Duration = Duration.ofMinutes(15)
 
+        /** The app's rule for whether background checks should be scheduled at all. */
+        fun checksAreOn(hasApiKey: Boolean, notificationsEnabled: Boolean): Boolean = hasApiKey && notificationsEnabled
+
         /** Re-plan the next check from the latest data and settings. */
         suspend fun schedule(context: Context) = enqueueNext(context, ExistingWorkPolicy.REPLACE)
 
