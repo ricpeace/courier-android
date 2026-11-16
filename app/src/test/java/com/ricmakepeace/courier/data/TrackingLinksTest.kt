@@ -25,7 +25,7 @@ class TrackingLinksTest {
 
     @Test fun everyLinkIsHttpsAndCarriesTheNumber() {
         assertTrue(TrackingLinks.codes.size > 80)
-        for (code in TrackingLinks.codes) {
+        for (code in TrackingLinks.codes - "amzluk") { // amzluk is covered by its own tests
             val url = TrackingLinks.url(code, "AB123456789GB")!!
             assertTrue(code, url.startsWith("https://"))
             assertTrue(code, "AB123456789GB" in url)
@@ -34,5 +34,31 @@ class TrackingLinksTest {
 
     @Test fun codesAreParcelsLowerCaseCodes() {
         for (code in TrackingLinks.codes) assertEquals(code, code.lowercase())
+    }
+
+    @Test fun amazonUkOrderNumberOpensThatOrder() {
+        assertEquals(
+            "https://www.amazon.co.uk/gp/your-account/order-details?orderID=026-1234567-7654321",
+            TrackingLinks.url("amzluk", "026-1234567-7654321"),
+        )
+    }
+
+    @Test fun amazonUkOtherNumbersOpenTheOrderList() {
+        assertEquals("https://www.amazon.co.uk/gp/css/order-history", TrackingLinks.url("amzluk", "TBA123456789012"))
+        assertEquals("https://www.amazon.co.uk/gp/css/order-history", TrackingLinks.url("amzluk", "026-123456-7654321"))
+    }
+
+    @Test fun amazonUkIgnoresSurroundingWhitespaceAndCase() {
+        assertEquals(
+            "https://www.amazon.co.uk/gp/your-account/order-details?orderID=026-1234567-7654321",
+            TrackingLinks.url("AMZLUK", "  026-1234567-7654321\n"),
+        )
+        assertEquals("https://www.amazon.co.uk/gp/css/order-history", TrackingLinks.url("amzluk", " TBA123456789012 "))
+        assertNull(TrackingLinks.url("amzluk", "  "))
+    }
+
+    @Test fun amazonShippingUkKeepsItsOwnTracker() {
+        assertEquals("https://track.amazon.co.uk/tracking/TBA123456789012", TrackingLinks.url("amshipuk", "TBA123456789012"))
+        assertEquals("https://track.amazon.co.uk/tracking/026-1234567-7654321", TrackingLinks.url("amshipuk", "026-1234567-7654321"))
     }
 }

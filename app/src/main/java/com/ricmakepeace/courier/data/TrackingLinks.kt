@@ -5,7 +5,8 @@ import java.net.URLEncoder
 /**
  * Each carrier's own tracking page with the tracking number filled in, for the detail screen's
  * "Track on website" button (as in Parcel). Parcel's API has no such links, so they're kept here,
- * keyed by Parcel's carrier codes. Carriers not listed get no button.
+ * keyed by Parcel's carrier codes. Carriers not listed get no button. The one exception to "the
+ * carrier's own tracking page" is Amazon UK retail orders (see [AMAZON_UK_RETAIL]).
  *
  * Links were checked on 2026-11-12 (and the later additions on 2026-11-14) with a made-up number:
  * each opened the carrier's tracking page and, where the page could be rendered, showed the number
@@ -15,6 +16,17 @@ import java.net.URLEncoder
 object TrackingLinks {
 
     private const val N = "{n}"
+
+    /**
+     * Parcel's "Amazon UK" code is for ordinary Amazon.co.uk retail orders. track.amazon.co.uk
+     * (Amazon Shipping's tracker) doesn't find those; they can only be tracked inside the
+     * customer's Amazon account. So an order number (ddd-ddddddd-ddddddd) opens that order's page,
+     * and anything else (e.g. a TBA number) opens the order list, which can't show the one parcel.
+     */
+    private const val AMAZON_UK_RETAIL = "amzluk"
+    private const val AMAZON_UK_ORDER = "https://www.amazon.co.uk/gp/your-account/order-details?orderID=$N"
+    private const val AMAZON_UK_ORDER_LIST = "https://www.amazon.co.uk/gp/css/order-history"
+    private val amazonOrderNumber = Regex("""\d{3}-\d{7}-\d{7}""")
 
     private val templates: Map<String, String> = mapOf(
         // UK
@@ -32,8 +44,9 @@ object TrackingLinks {
         "inter" to "https://track.dpdlocal.co.uk/search?reference=$N", // Interlink Express, now DPD Local
         "ocs" to "https://www.ocsworldwide.co.uk/Tracking.aspx?cwb=$N",
         "ecoscoot" to "https://ecoscooting.com/tracking/$N",
-        // Amazon (only the countries with a public tracking page)
-        "amzluk" to "https://track.amazon.co.uk/tracking/$N",
+        // Amazon (only the countries with a public tracking page). Amazon UK retail orders
+        // ("amzluk") are not here: see AMAZON_UK_RETAIL. "amshipuk" is Amazon Shipping, whose
+        // tracker does find its parcels.
         "amshipuk" to "https://track.amazon.co.uk/tracking/$N",
         "amzlus" to "https://track.amazon.com/tracking/$N",
         "amzlfr" to "https://track.amazon.fr/tracking/$N",
@@ -180,12 +193,16 @@ object TrackingLinks {
     )
 
     /** Parcel carrier codes that have a link (for tests). */
-    internal val codes: Set<String> get() = templates.keys
+    internal val codes: Set<String> get() = templates.keys + AMAZON_UK_RETAIL
 
     /** The carrier's tracking page for [trackingNumber]; null if we don't know the carrier's site. */
     fun url(carrierCode: String, trackingNumber: String): String? {
-        val template = templates[carrierCode.lowercase()] ?: return null
+        val code = carrierCode.lowercase()
         val number = trackingNumber.trim().takeIf { it.isNotEmpty() } ?: return null
+        if (code == AMAZON_UK_RETAIL) {
+            return if (amazonOrderNumber.matches(number)) AMAZON_UK_ORDER.replace(N, number) else AMAZON_UK_ORDER_LIST
+        }
+        val template = templates[code] ?: return null
         return template.replace(N, URLEncoder.encode(number, "UTF-8").replace("+", "%20"))
     }
 }
