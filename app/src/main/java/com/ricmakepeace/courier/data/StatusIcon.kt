@@ -5,9 +5,9 @@ import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeliveryDining
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.HourglassEmpty
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.LocalShipping
-import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -26,5 +26,5 @@ val DeliveryStatus.icon: ImageVector
         DeliveryStatus.FAILED_ATTEMPT -> Icons.Rounded.ErrorOutline
         DeliveryStatus.EXCEPTION -> Icons.Rounded.Warning
         DeliveryStatus.FROZEN -> Icons.Rounded.AcUnit
-        DeliveryStatus.NOT_FOUND -> Icons.Rounded.SearchOff
+        DeliveryStatus.NOT_FOUND -> Icons.Rounded.HourglassEmpty
     }

@@ -103,7 +103,7 @@ private val DeliveryStatus.iconRes: Int
         DeliveryStatus.FAILED_ATTEMPT -> R.drawable.widget_ic_error_outline
         DeliveryStatus.EXCEPTION -> R.drawable.widget_ic_warning
         DeliveryStatus.FROZEN -> R.drawable.widget_ic_ac_unit
-        DeliveryStatus.NOT_FOUND -> R.drawable.widget_ic_search_off
+        DeliveryStatus.NOT_FOUND -> R.drawable.widget_ic_hourglass_empty
     }
 
 /** A group's tile shape: large outer corners, small ones where tiles meet (the app's GroupCard). */
