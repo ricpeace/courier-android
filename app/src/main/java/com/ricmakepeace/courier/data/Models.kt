@@ -12,7 +12,7 @@ enum class DeliveryStatus(val code: Int, val label: String, val colorArgb: Int) 
     IN_TRANSIT(2, "In transit", 0xFF2F6BFF.toInt()),
     READY_FOR_PICKUP(3, "Ready for pickup", 0xFFAF52DE.toInt()),
     OUT_FOR_DELIVERY(4, "Out for delivery", 0xFFFF9500.toInt()),
-    NOT_FOUND(5, "Not found", 0xFF8E8E93.toInt()),
+    NOT_FOUND(5, "Waiting for carrier info", 0xFF8E8E93.toInt()),
     FAILED_ATTEMPT(6, "Delivery attempt failed", 0xFFFF3B30.toInt()),
     EXCEPTION(7, "Needs attention", 0xFFFF3B30.toInt()),
     INFO_RECEIVED(8, "Label created", 0xFF30B0C7.toInt());

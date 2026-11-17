@@ -705,7 +705,7 @@ internal object AiPrompts {
         DeliveryStatus.FAILED_ATTEMPT -> setOf("delivery", "attempt", "attempted", "failed", "missed")
         DeliveryStatus.EXCEPTION -> setOf("needs", "attention", "problem")
         DeliveryStatus.FROZEN -> setOf("no", "recent", "updates", "update")
-        DeliveryStatus.NOT_FOUND -> setOf("not", "found")
+        DeliveryStatus.NOT_FOUND -> setOf("not", "found", "waiting", "for", "carrier", "info")
         DeliveryStatus.DELIVERED -> setOf("delivered")
     }
 
