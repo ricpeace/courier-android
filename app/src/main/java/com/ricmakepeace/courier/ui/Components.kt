@@ -158,7 +158,7 @@ internal fun FittingText(
 /** When it's due ("Expected tomorrow") or, once delivered, when it arrived. Null when Parcel doesn't know. */
 internal fun deliveryWhen(d: Delivery): String? =
     if (d.status == DeliveryStatus.DELIVERED) {
-        d.latestEvent?.date?.takeIf { it.isNotBlank() }?.let { "Delivered ${Dates.eventDate(it)}" }
+        d.latestEvent?.date?.let(Dates::eventDate)?.let { "Delivered $it" }
     } else {
         Dates.expectedText(d)
     }

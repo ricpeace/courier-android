@@ -27,4 +27,16 @@ class DatesTest {
         assertEquals("09:05 tomorrow", Dates.comingMoment(LocalDateTime.of(today.plusDays(1), nine), today))
         assertEquals("09:05 on Mon 16 Nov", Dates.comingMoment(LocalDateTime.of(today.plusDays(2), nine), today))
     }
+
+    @Test fun eventDateFormatsReadableDates() {
+        assertEquals("Tue 10 Nov · 07:42", Dates.eventDate("2026-11-10 07:42:00"))
+        assertEquals("Tue 10 Nov", Dates.eventDate("2026-11-10"))
+    }
+
+    @Test fun eventDateDropsPlaceholdersButKeepsUnknownFormats() {
+        assertEquals(null, Dates.eventDate("--//--"))
+        assertEquals(null, Dates.eventDate(" -- "))
+        assertEquals(null, Dates.eventDate(""))
+        assertEquals("22/11/2026 14:00", Dates.eventDate(" 22/11/2026 14:00 "))
+    }
 }

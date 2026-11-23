@@ -278,7 +278,7 @@ private fun StopCard(
             Text(
                 listOfNotNull(
                     stop.event.text.takeIf { it.isNotBlank() },
-                    stop.event.date.takeIf { it.isNotBlank() }?.let(Dates::eventDate),
+                    Dates.eventDate(stop.event.date),
                 ).joinToString(" · "),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -122,8 +122,12 @@ object Dates {
         }.replaceFirstChar { it.uppercase() }
     }
 
-    fun eventDate(raw: String): String {
-        val p = DateParse.parse(raw) ?: return raw
+    /**
+     * An event's date for display. A date we can't read is shown as given, unless it has no digits:
+     * some carriers send a placeholder such as "--//--" when they have no date, so that's null.
+     */
+    fun eventDate(raw: String): String? {
+        val p = DateParse.parse(raw) ?: return raw.trim().takeIf { s -> s.any(Char::isDigit) }
         val day = p.dateTime.format(dayFormat)
         return if (p.hasTime) "$day · ${p.dateTime.format(timeFormat)}" else day
     }

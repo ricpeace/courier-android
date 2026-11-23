@@ -306,9 +306,9 @@ private fun TimelineRow(event: DeliveryEvent, isFirst: Boolean, isLast: Boolean,
                 },
         )
         Column(Modifier.weight(1f).padding(start = 12.dp, top = 12.dp, bottom = 12.dp)) {
-            event.date.takeIf { it.isNotBlank() }?.let {
+            Dates.eventDate(event.date)?.let {
                 Text(
-                    Dates.eventDate(it),
+                    it,
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
