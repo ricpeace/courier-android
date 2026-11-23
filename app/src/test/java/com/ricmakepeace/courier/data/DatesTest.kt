@@ -39,4 +39,28 @@ class DatesTest {
         assertEquals(null, Dates.eventDate(""))
         assertEquals("22/11/2026 14:00", Dates.eventDate(" 22/11/2026 14:00 "))
     }
+
+    @Test fun friendlyDatesInRewritesAllNumberDates() {
+        assertEquals("Your parcel was delivered on Sun 22 Nov.", Dates.friendlyDatesIn("Your parcel was delivered on 22-11-2026."))
+        assertEquals("Zugestellt am Sun 22 Nov", Dates.friendlyDatesIn("Zugestellt am 22.11.2026"))
+        assertEquals("Delivered Sun 22 Nov 14:05", Dates.friendlyDatesIn("Delivered 22/11/2026 14:05"))
+        assertEquals("Delivered Sun 22 Nov", Dates.friendlyDatesIn("Delivered 2026-11-22"))
+    }
+
+    @Test fun friendlyDatesInReadsDayFirstUnlessOnlyMonthFirstFits() {
+        assertEquals("On Sun 22 Nov", Dates.friendlyDatesIn("On 11/22/2026"))
+        assertEquals("On Thu 5 Nov", Dates.friendlyDatesIn("On 05/11/2026"))
+    }
+
+    @Test fun friendlyDatesInLeavesEverythingElseAlone() {
+        for (s in listOf(
+            "Out for delivery",
+            "Ref 31-02-2026",
+            "Ref 12-05-1998",
+            "Parcel 1-2-3456-7",
+            "Code 22-11-20261",
+            "2026-11-22T10:00",
+            "Version 1.2.2026.5",
+        )) assertEquals(s, Dates.friendlyDatesIn(s))
+    }
 }

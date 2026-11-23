@@ -132,6 +132,33 @@ object Dates {
         return if (p.hasTime) "$day · ${p.dateTime.format(timeFormat)}" else day
     }
 
+    private val numericDate = Regex("""(?<![\dA-Za-z]|\d[./-])(?:(\d{4})([-/.])(\d{1,2})\2(\d{1,2})|(\d{1,2})([-/.])(\d{1,2})\6(\d{4}))(?![\dA-Za-z]|[./-]\d)""")
+
+    /**
+     * Carrier text with its all-number dates made readable: "delivered on 22-11-2026" becomes
+     * "delivered on Sun 22 Nov". Year-first dates are read as year-month-day. Otherwise day-month,
+     * unless only month-day makes sense (11/22/2026). Anything that isn't a real date in 2000-2099
+     * is left alone. The result depends only on the text, so the same update always reads the same.
+     */
+    fun friendlyDatesIn(text: String): String {
+        if (text.none(Char::isDigit)) return text
+        return numericDate.replace(text) { m ->
+            val g = m.groupValues
+            val date = if (g[1].isNotEmpty()) {
+                date(g[1].toInt(), g[3].toInt(), g[4].toInt())
+            } else {
+                val a = g[5].toInt()
+                val b = g[7].toInt()
+                val year = g[8].toInt()
+                if (a <= 12 && b > 12) date(year, a, b) else date(year, b, a)
+            }
+            date?.format(dayFormat) ?: m.value
+        }
+    }
+
+    private fun date(year: Int, month: Int, day: Int): LocalDate? =
+        if (year in 2000..2099) runCatching { LocalDate.of(year, month, day) }.getOrNull() else null
+
     fun updatedAgo(millis: Long): String {
         if (millis == 0L) return "Not updated yet"
         val minutes = (System.currentTimeMillis() - millis) / 60_000

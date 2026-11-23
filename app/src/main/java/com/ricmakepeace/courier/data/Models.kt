@@ -96,7 +96,7 @@ private fun parseDelivery(o: JSONObject): Delivery {
     val events = if (arr == null) emptyList() else (0 until arr.length()).mapNotNull { i ->
         arr.optJSONObject(i)?.let { e ->
             DeliveryEvent(
-                text = e.optString("event"),
+                text = Dates.friendlyDatesIn(e.optString("event")),
                 date = e.optString("date"),
                 location = e.stringOrNull("location"),
                 additional = e.stringOrNull("additional"),
