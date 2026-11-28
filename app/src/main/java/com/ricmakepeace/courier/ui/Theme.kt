@@ -2,7 +2,8 @@ package com.ricmakepeace.courier.ui
 
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -35,7 +36,7 @@ val DeliveryStatus.circleColor: Color
     @Composable get() = Color(tone.container(isSystemInDarkTheme()))
 
 /**
- * Material 3 with the standard type and shape scales. Colours come from the wallpaper on Android 12
+ * Material 3 Expressive: its springier motion, with the standard type and shape scales. Colours come from the wallpaper on Android 12
  * and later, and from Courier's blue before that.
  */
 @Composable
@@ -47,8 +48,9 @@ fun CourierTheme(content: @Composable () -> Unit) {
     } else {
         if (dark) CourierDarkColors else CourierLightColors
     }
-    MaterialTheme(
+    MaterialExpressiveTheme(
         colorScheme = colors,
+        motionScheme = MotionScheme.expressive(),
         typography = Typography(),
         shapes = Shapes(),
         content = content,

@@ -1,8 +1,6 @@
 package com.ricmakepeace.courier.ui
 
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.FocusInteraction
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -22,8 +20,10 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemColors
 import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.ListItemShapes
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.MaterialTheme
@@ -61,6 +61,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -298,7 +299,7 @@ private class FocusOutlineNode(
     }
 }
 
-/** Large corners at the ends of a group, small ones where its items meet (Material 3 Expressive lists). */
+/** Large corners at the ends of a group, small ones where its items meet, as [ListItemDefaults.segmentedShapes]. */
 @Composable
 fun groupShape(index: Int, count: Int, joined: Boolean = false): Shape {
     val outer = MaterialTheme.shapes.large.topStart
@@ -312,12 +313,10 @@ fun groupShape(index: Int, count: Int, joined: Boolean = false): Shape {
 }
 
 /**
- * One item of a group of tonal cards: each item its own surface, 2 dp apart, with the group's
- * outer corners rounded. [joined] items touch, so the group reads as one card (e.g. a timeline
- * whose line runs through every item).
- *
- * The card itself is never clickable: a tappable row passes `onClick` to the [ListRow] inside, so
- * the label and the action are one node for TalkBack. The card clips the ripple to its shape.
+ * One item of a group of tonal cards holding free-form content (a timeline, the map, a form):
+ * each item its own surface, 2 dp apart, with the group's outer corners rounded, matching the
+ * segmented rows of [ListRow]. [joined] items touch, so the group reads as one card (e.g. a
+ * timeline whose line runs through every item). Rows of text use [ListRow] instead.
  */
 @Composable
 fun GroupCard(
@@ -350,40 +349,111 @@ fun TonalCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.()
     }
 }
 
-/** List item colours for rows that sit on a [GroupCard], which supplies the background. */
+/**
+ * The shapes of row [index] of [count] in a segmented list: large outer corners, small inner ones,
+ * and Material's large corners while pressed. Focus keeps the resting shape, so Courier's own focus
+ * outline ([focusOutline]) follows the row's edge.
+ */
 @Composable
-internal fun cardListItemColors() = ListItemDefaults.colors(containerColor = Color.Transparent)
+internal fun segmentShapes(index: Int, count: Int): ListItemShapes {
+    val shapes = ListItemDefaults.segmentedShapes(index, count)
+    return shapes.copy(focusedShape = shapes.shape)
+}
+
+/** Courier's segments are tonal cards on the page; a selected one uses secondaryContainer, as Material marks selection. */
+@Composable
+internal fun segmentColors(selected: Boolean = false, contentColor: Color = Color.Unspecified): ListItemColors {
+    val scheme = MaterialTheme.colorScheme
+    return if (selected) {
+        ListItemDefaults.segmentedColors(
+            containerColor = scheme.secondaryContainer,
+            contentColor = scheme.onSecondaryContainer,
+            supportingContentColor = scheme.onSecondaryContainer,
+        )
+    } else {
+        ListItemDefaults.segmentedColors(containerColor = scheme.surfaceContainer, contentColor = contentColor)
+    }
+}
+
+/** Side margins and the gap under each row but the last, like [GroupCard]. */
+internal fun Modifier.segment(index: Int, count: Int): Modifier =
+    padding(horizontal = 16.dp)
+        .padding(bottom = if (index < count - 1) ListItemDefaults.SegmentedGap else 0.dp)
+        .fillMaxWidth()
 
 /**
- * A Material list item on a tonal card: headline, optional supporting text, leading and trailing
- * slots. [onClick] makes the whole row tappable.
+ * A row of a segmented list (Material 3 Expressive): headline, optional supporting text, leading
+ * and trailing slots, on its own tonal segment, row [index] of [count]. [onClick] makes the whole
+ * row tappable (its corners round up while pressed); with [selected] it's one choice of a
+ * single-choice list (TalkBack hears a radio button).
  */
 @Composable
 fun ListRow(
     headline: String,
     modifier: Modifier = Modifier,
+    index: Int = 0,
+    count: Int = 1,
     supporting: String? = null,
     headlineColor: Color = Color.Unspecified,
     leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
     onClick: (() -> Unit)? = null,
+    selected: Boolean? = null,
     enabled: Boolean = true,
 ) {
+    val shapes = segmentShapes(index, count)
+    val colors = segmentColors(contentColor = headlineColor)
+    val content: @Composable () -> Unit = { Text(headline) }
+    val supportingContent: (@Composable () -> Unit)? = supporting?.let { { Text(it) } }
+    val outer = modifier.segment(index, count)
+    if (onClick == null) {
+        SegmentedListItem(
+            shapes = shapes,
+            modifier = outer,
+            leadingContent = leading,
+            trailingContent = trailing,
+            supportingContent = supportingContent,
+            colors = colors,
+            content = content,
+        )
+        return
+    }
     val interaction = remember { MutableInteractionSource() }
-    ListItem(
-        headlineContent = { Text(headline, color = headlineColor) },
-        supportingContent = supporting?.let { { Text(it) } },
-        leadingContent = leading,
-        trailingContent = trailing,
-        colors = cardListItemColors(),
-        // On the list item itself, so its text and the click are a single accessibility node.
-        // Role.Button so TalkBack says what a double tap does, not just "double tap to activate".
-        modifier = if (onClick != null) {
-            modifier
-                .focusOutline(interaction, MaterialTheme.colorScheme.primary, LocalCardShape.current)
-                .clickable(interaction, LocalIndication.current, enabled = enabled, role = Role.Button, onClick = onClick)
-        } else modifier,
-    )
+    val focusable = outer.focusOutline(interaction, MaterialTheme.colorScheme.primary, shapes.shape)
+    if (selected != null) {
+        // The radio button shows the choice, so the row keeps its colour and shape when selected.
+        SegmentedListItem(
+            selected = selected,
+            onClick = onClick,
+            shapes = shapes.copy(selectedShape = shapes.shape),
+            modifier = focusable,
+            enabled = enabled,
+            leadingContent = leading,
+            trailingContent = trailing,
+            supportingContent = supportingContent,
+            colors = ListItemDefaults.segmentedColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                contentColor = headlineColor,
+                selectedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+            ),
+            interactionSource = interaction,
+            content = content,
+        )
+    } else {
+        SegmentedListItem(
+            onClick = onClick,
+            shapes = shapes,
+            // Role.Button so TalkBack says what a double tap does, not just "double tap to activate".
+            modifier = focusable.semantics { role = Role.Button },
+            enabled = enabled,
+            leadingContent = leading,
+            trailingContent = trailing,
+            supportingContent = supportingContent,
+            colors = colors,
+            interactionSource = interaction,
+            content = content,
+        )
+    }
 }
 
 /** A list item with a switch. Only the switch toggles; [onClick] (if given) makes the row itself tappable. */
@@ -394,6 +464,8 @@ fun SwitchListRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    index: Int = 0,
+    count: Int = 1,
     enabled: Boolean = true,
     onClick: (() -> Unit)? = null,
 ) {
@@ -411,12 +483,21 @@ fun SwitchListRow(
         },
         onClick = onClick,
         modifier = modifier,
+        index = index,
+        count = count,
     )
 }
 
 /** A label with its value at the end, e.g. "Refreshes this hour   3 of 20". */
 @Composable
-fun ValueListRow(label: String, value: String, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
+fun ValueListRow(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    index: Int = 0,
+    count: Int = 1,
+    onClick: (() -> Unit)? = null,
+) {
     ListRow(
         headline = label,
         trailing = {
@@ -424,5 +505,7 @@ fun ValueListRow(label: String, value: String, modifier: Modifier = Modifier, on
         },
         onClick = onClick,
         modifier = modifier,
+        index = index,
+        count = count,
     )
 }

@@ -1,9 +1,10 @@
 package com.ricmakepeace.courier.ui
 
-import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,13 +26,11 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,12 +42,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import android.text.format.DateFormat
 import android.text.format.Formatter
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LinearWavyProgressIndicator
 import com.ricmakepeace.courier.AiDownloadProgress
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -104,8 +101,8 @@ fun SettingsScreen(
     onToggleAi: (Boolean) -> Unit,
 ) {
     val uri = LocalUriHandler.current
-    // Plain remember, not rememberSaveable: the key must never be written to the saved-state Bundle.
-    var keyInput by remember { mutableStateOf("") }
+    // Plain remember, not rememberTextFieldState (which is saveable): the key must never be written to the saved-state Bundle.
+    val keyInput = remember { TextFieldState() }
     var showKey by rememberSaveable { mutableStateOf(false) }
 
     val scroll = TopAppBarDefaults.pinnedScrollBehavior()
@@ -138,12 +135,10 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                OutlinedTextField(
-                    value = keyInput,
-                    onValueChange = { keyInput = it.trim() },
+                OutlinedSecureTextField(
+                    state = keyInput,
                     label = { Text("API key") },
-                    singleLine = true,
-                    visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
+                    textObfuscationMode = if (showKey) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
                     trailingIcon = {
                         IconButton(onClick = { showKey = !showKey }) {
@@ -156,8 +151,8 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
                 )
                 Button(
-                    onClick = { onSaveKey(keyInput); keyInput = "" },
-                    enabled = keyInput.isNotBlank(),
+                    onClick = { onSaveKey(keyInput.text.toString().trim()); keyInput.clearText() },
+                    enabled = keyInput.text.isNotBlank(),
                     modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
                 ) { Text(if (hasKey) "Replace key" else "Save key") }
             }
@@ -167,15 +162,15 @@ fun SettingsScreen(
             else LinkRow("Get Parcel Premium", index = 1, count = 2, external = true) { uri.openUri(PARCEL_URL) }
 
             SectionTitle("Notifications")
-            GroupCard(index = 0, count = 1) {
-                SwitchListRow(
-                    headline = "Delivery updates",
-                    supporting = "Get notified when a delivery changes",
-                    checked = notificationsEnabled,
-                    onCheckedChange = onToggleNotifications,
-                    enabled = hasKey,
-                )
-            }
+            SwitchListRow(
+                index = 0,
+                count = 1,
+                headline = "Delivery updates",
+                supporting = "Get notified when a delivery changes",
+                checked = notificationsEnabled,
+                onCheckedChange = onToggleNotifications,
+                enabled = hasKey,
+            )
 
             if (hasKey && notificationsEnabled) {
                 NotificationOptions(notificationSettings, onNotificationSettingsChange)
@@ -185,14 +180,14 @@ fun SettingsScreen(
             SectionTitle("On-device AI (Experimental)")
             // Offered only when AICore says the model can be fetched; the app never downloads it unasked.
             val showDownload = aiEnabled && !aiAvailable && (aiDownloadable || aiDownload != null)
-            GroupCard(index = 0, count = if (showDownload) 2 else 1) {
-                SwitchListRow(
-                    headline = "Gemini Nano helpers",
-                    supporting = "Reads dispatch emails, shortens long names and updates, places hard-to-find depots",
-                    checked = aiEnabled,
-                    onCheckedChange = onToggleAi,
-                )
-            }
+            SwitchListRow(
+                index = 0,
+                count = if (showDownload) 2 else 1,
+                headline = "Gemini Nano helpers",
+                supporting = "Reads dispatch emails, shortens long names and updates, places hard-to-find depots",
+                checked = aiEnabled,
+                onCheckedChange = onToggleAi,
+            )
             if (showDownload) {
                 if (aiDownload == null) {
                     LinkRow("Download Gemini Nano", index = 1, count = 2, icon = Icons.Rounded.Download, onClick = onDownloadAi)
@@ -214,12 +209,8 @@ fun SettingsScreen(
             )
 
             SectionTitle("Parcel limits")
-            GroupCard(index = 0, count = 2) {
-                ValueListRow("Refreshes this hour", "$readsUsed of ${DeliveryRepository.READ_LIMIT}")
-            }
-            GroupCard(index = 1, count = 2) {
-                ValueListRow("Additions left today", "$addsLeft of ${DeliveryRepository.ADD_LIMIT}")
-            }
+            ValueListRow("Refreshes this hour", "$readsUsed of ${DeliveryRepository.READ_LIMIT}", index = 0, count = 2)
+            ValueListRow("Additions left today", "$addsLeft of ${DeliveryRepository.ADD_LIMIT}", index = 1, count = 2)
             SectionFooter(
                 "Parcel's API allows 20 refreshes an hour and 20 new deliveries a day. " +
                     "The app shows what Parcel's server last fetched from the carrier.",
@@ -254,9 +245,9 @@ private fun DownloadProgressRow(progress: AiDownloadProgress) {
         )
         val bar = Modifier.fillMaxWidth().padding(top = 10.dp)
         if (total > 0) {
-            LinearProgressIndicator(progress = { (progress.bytesDownloaded.toFloat() / total).coerceIn(0f, 1f) }, modifier = bar)
+            LinearWavyProgressIndicator(progress = { (progress.bytesDownloaded.toFloat() / total).coerceIn(0f, 1f) }, modifier = bar)
         } else {
-            LinearProgressIndicator(modifier = bar)
+            LinearWavyProgressIndicator(modifier = bar)
         }
     }
 }
@@ -272,34 +263,32 @@ private fun LinkRow(
     icon: ImageVector? = null,
     onClick: () -> Unit,
 ) {
-    GroupCard(index = index, count = count) {
-        ListRow(
-            headline = text,
-            onClick = onClick,
-            headlineColor = if (destructive) MaterialTheme.colorScheme.error else Color.Unspecified,
-            leading = icon?.let { { Icon(it, null) } },
-            trailing = if (external) {
-                // Says what the icon shows: this leaves Courier (a browser, or Android's settings).
-                { Icon(Icons.AutoMirrored.Rounded.OpenInNew, "Opens in another app", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-            } else null,
-        )
-    }
+    ListRow(
+        index = index,
+        count = count,
+        headline = text,
+        onClick = onClick,
+        headlineColor = if (destructive) MaterialTheme.colorScheme.error else Color.Unspecified,
+        leading = icon?.let { { Icon(it, null) } },
+        trailing = if (external) {
+            // Says what the icon shows: this leaves Courier (a browser, or Android's settings).
+            { Icon(Icons.AutoMirrored.Rounded.OpenInNew, "Opens in another app", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+        } else null,
+    )
 }
 
 /** One option of a single-choice list, with a radio button. */
 @Composable
 private fun ChoiceRow(label: String, detail: String?, selected: Boolean, index: Int, count: Int, onClick: () -> Unit) {
-    GroupCard(index = index, count = count) {
-        val interaction = remember { MutableInteractionSource() }
-        ListRow(
-            headline = label,
-            supporting = detail,
-            leading = { RadioButton(selected = selected, onClick = null) },
-            modifier = Modifier
-                .focusOutline(interaction, MaterialTheme.colorScheme.primary, LocalCardShape.current)
-                .selectable(selected, interaction, LocalIndication.current, role = Role.RadioButton, onClick = onClick),
-        )
-    }
+    ListRow(
+        index = index,
+        count = count,
+        headline = label,
+        supporting = detail,
+        leading = { RadioButton(selected = selected, onClick = null) },
+        selected = selected,
+        onClick = onClick,
+    )
 }
 
 @Composable
@@ -327,19 +316,17 @@ private fun CheckFrequency(
         Spacer(Modifier.height(16.dp))
         var row = 0
         if (daily) {
-            GroupCard(index = row++, count = extraRows) {
-                ValueListRow("Time", settings.dailyTime.format(timeFormat), onClick = { pickingTime = true })
-            }
+            ValueListRow("Time", settings.dailyTime.format(timeFormat), index = row++, count = extraRows, onClick = { pickingTime = true })
         }
         if (smartAllowed) {
-            GroupCard(index = row, count = extraRows) {
-                SwitchListRow(
-                    headline = "Smart mode",
-                    supporting = "Every 15 minutes when a delivery is close",
-                    checked = settings.smart,
-                    onCheckedChange = { onChange(settings.copy(smart = it)) },
-                )
-            }
+            SwitchListRow(
+                index = row,
+                count = extraRows,
+                headline = "Smart mode",
+                supporting = "Every 15 minutes when a delivery is close",
+                checked = settings.smart,
+                onCheckedChange = { onChange(settings.copy(smart = it)) },
+            )
         }
     }
 
@@ -421,30 +408,32 @@ private fun NotificationOptions(s: NotificationSettings, onChange: (Notification
                 val allowed = Notifier.canShowLiveUpdates(context)
                 val fix = s.liveUpdates && !allowed
                 // When Android has blocked it, the whole row opens the setting that allows it.
-                GroupCard(index = i, count = rows.size) {
-                    SwitchListRow(
-                        headline = "Live card on delivery day",
-                        supporting = if (fix) "Turned off in Android settings. Tap to allow."
-                        else "Status bar and lock screen while it's out for delivery",
-                        checked = s.liveUpdates,
-                        onCheckedChange = { onChange(s.copy(liveUpdates = it)) },
-                        onClick = if (fix) {
-                            {
-                                // Only reachable on API 36+: the "live" row is added when liveSupported.
-                                @SuppressLint("InlinedApi")
-                                val promotion = Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS)
-                                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                                val general = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                                runCatching { context.startActivity(promotion) }
-                                    .onFailure { context.startActivity(general) }
-                            }
-                        } else null,
-                    )
-                }
-            }
-            "quiet" -> GroupCard(index = i, count = rows.size) {
                 SwitchListRow(
+                    index = i,
+                    count = rows.size,
+                    headline = "Live card on delivery day",
+                    supporting = if (fix) "Turned off in Android settings. Tap to allow."
+                    else "Status bar and lock screen while it's out for delivery",
+                    checked = s.liveUpdates,
+                    onCheckedChange = { onChange(s.copy(liveUpdates = it)) },
+                    onClick = if (fix) {
+                        {
+                            // Only reachable on API 36+: the "live" row is added when liveSupported.
+                            @SuppressLint("InlinedApi")
+                            val promotion = Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS)
+                                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                            val general = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                            runCatching { context.startActivity(promotion) }
+                                .onFailure { context.startActivity(general) }
+                        }
+                    } else null,
+                )
+            }
+            "quiet" -> {
+                SwitchListRow(
+                    index = i,
+                    count = rows.size,
                     headline = "Quiet hours",
                     supporting = "No background checks or alerts; catches up when they end",
                     checked = s.quietHours,
@@ -453,12 +442,12 @@ private fun NotificationOptions(s: NotificationSettings, onChange: (Notification
             }
             else -> {
                 val minutes = if (row == "start") s.quietStart else s.quietEnd
-                GroupCard(index = i, count = rows.size) {
-                    ValueListRow(
-                        if (row == "start") "From" else "Until", timeOf(minutes).format(timeFormat),
-                        onClick = { pickingQuiet = row },
-                    )
-                }
+                ValueListRow(
+                    if (row == "start") "From" else "Until", timeOf(minutes).format(timeFormat),
+                    index = i,
+                    count = rows.size,
+                    onClick = { pickingQuiet = row },
+                )
             }
         }
     }

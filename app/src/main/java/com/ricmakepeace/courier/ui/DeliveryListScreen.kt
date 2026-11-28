@@ -1,7 +1,5 @@
 package com.ricmakepeace.courier.ui
 
-import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -25,8 +23,7 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -45,9 +42,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -188,13 +185,7 @@ private fun LazyListScope.deliverySection(
     }
     itemsIndexed(items, key = { i, _ -> keys[i] }) { i, entry ->
         val selected = entry.delivery.id == selectedId
-        GroupCard(
-            index = i,
-            count = items.size,
-            color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
-        ) {
-            DeliveryRow(entry, shortTexts, selected, onClick = { onOpen(entry.delivery) })
-        }
+        DeliveryRow(entry, shortTexts, selected, i, items.size, onClick = { onOpen(entry.delivery) })
     }
 }
 
@@ -203,13 +194,24 @@ private fun LazyListScope.deliverySection(
  * update that won't fit shows its AI-shortened version, if there is one ([shortTexts]).
  */
 @Composable
-private fun DeliveryRow(entry: ListEntry, shortTexts: Map<String, String>, selected: Boolean, onClick: () -> Unit) {
+private fun DeliveryRow(
+    entry: ListEntry,
+    shortTexts: Map<String, String>,
+    selected: Boolean,
+    index: Int,
+    count: Int,
+    onClick: () -> Unit,
+) {
     val d = entry.delivery
     val days = entry.daysUntil?.takeIf { it >= 0 }
     val onCard = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface
     val interaction = remember { MutableInteractionSource() }
-    ListItem(
-        headlineContent = { FittingText(d.description, shortTexts[d.description]) },
+    val segment = segmentShapes(index, count)
+    // The delivery open beside the list (two panes) gets Material's selected look: tinted, fully rounded.
+    val shapes = if (selected) segment.copy(shape = segment.selectedShape, focusedShape = segment.selectedShape) else segment
+    SegmentedListItem(
+        onClick = onClick,
+        shapes = shapes,
         supportingContent = {
             Column {
                 val update = d.latestEvent?.text?.takeIf { it.isNotBlank() } ?: d.status.label
@@ -227,20 +229,18 @@ private fun DeliveryRow(entry: ListEntry, shortTexts: Map<String, String>, selec
         },
         leadingContent = { StatusIcon(d.status) },
         trailingContent = days?.let { { DaysBadge(it, d.status, selected) } },
-        colors = if (selected) {
-            ListItemDefaults.colors(
-                containerColor = Color.Transparent,
-                headlineColor = onCard,
-                supportingColor = MaterialTheme.colorScheme.onSecondaryContainer,
-            )
-        } else cardListItemColors(),
-        // On the list item itself, so its text and the click are a single accessibility node.
+        colors = segmentColors(selected),
+        interactionSource = interaction,
+        // Role.Button so TalkBack says what a double tap does.
         modifier = Modifier
-            .focusOutline(interaction, MaterialTheme.colorScheme.primary, LocalCardShape.current)
-            .clickable(interaction, LocalIndication.current, role = Role.Button, onClick = onClick)
+            .segment(index, count)
+            .focusOutline(interaction, MaterialTheme.colorScheme.primary, shapes.shape)
+            .semantics { role = Role.Button }
             // Only when true: "not selected" on every row of a phone's list would just be noise.
             .then(if (selected) Modifier.semantics { this.selected = true } else Modifier),
-    )
+    ) {
+        FittingText(d.description, shortTexts[d.description])
+    }
 }
 
 /** The big "days to go" number at the end of each active delivery. */

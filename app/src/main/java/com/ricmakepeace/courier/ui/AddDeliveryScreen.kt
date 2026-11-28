@@ -268,29 +268,29 @@ fun AddDeliveryScreen(
             }
 
             SectionTitle("Carrier")
-            GroupCard(index = 0, count = 1) {
-                val others = guesses.drop(1).joinToString(", ") { it.name }
-                ListRow(
-                    onClick = { picking = true },
-                    enabled = carriers.isNotEmpty(),
-                    headline = when {
-                        carrier != null -> carrier.name
-                        carriers.isEmpty() && !carriersLoaded -> "Loading carriers…"
-                        carriers.isEmpty() -> "Couldn't load carriers"
-                        else -> "Choose carrier"
-                    },
-                    headlineColor = if (carrier != null) Color.Unspecified else MaterialTheme.colorScheme.onSurfaceVariant,
-                    supporting = when {
-                        !detected -> null
-                        others.isEmpty() -> "Detected from the tracking number"
-                        else -> "Detected from the tracking number · could also be $others"
-                    },
-                    leading = { Icon(Icons.Rounded.LocalShipping, null) },
-                    trailing = if (carriers.isEmpty() && carriersLoaded) {
-                        { TextButton(onClick = onRetryCarriers) { Text("Retry") } }
-                    } else null,
-                )
-            }
+            val others = guesses.drop(1).joinToString(", ") { it.name }
+            ListRow(
+                index = 0,
+                count = 1,
+                onClick = { picking = true },
+                enabled = carriers.isNotEmpty(),
+                headline = when {
+                    carrier != null -> carrier.name
+                    carriers.isEmpty() && !carriersLoaded -> "Loading carriers…"
+                    carriers.isEmpty() -> "Couldn't load carriers"
+                    else -> "Choose carrier"
+                },
+                headlineColor = if (carrier != null) Color.Unspecified else MaterialTheme.colorScheme.onSurfaceVariant,
+                supporting = when {
+                    !detected -> null
+                    others.isEmpty() -> "Detected from the tracking number"
+                    else -> "Detected from the tracking number · could also be $others"
+                },
+                leading = { Icon(Icons.Rounded.LocalShipping, null) },
+                trailing = if (carriers.isEmpty() && carriersLoaded) {
+                    { TextButton(onClick = onRetryCarriers) { Text("Retry") } }
+                } else null,
+            )
 
             if (carrier != null && (carrier.showsPostcode || carrier.showsEmail)) {
                 SectionTitle("Needed by ${carrier.name}")
@@ -323,14 +323,14 @@ fun AddDeliveryScreen(
             }
 
             SectionTitle("Options")
-            GroupCard(index = 0, count = 1) {
-                SwitchListRow(
-                    headline = "Confirm on my Apple devices",
-                    supporting = "Parcel sends a notification to your iPhone/Mac once it's added",
-                    checked = confirmOnOtherDevices,
-                    onCheckedChange = { confirmOnOtherDevices = it },
-                )
-            }
+            SwitchListRow(
+                index = 0,
+                count = 1,
+                headline = "Confirm on my Apple devices",
+                supporting = "Parcel sends a notification to your iPhone/Mac once it's added",
+                checked = confirmOnOtherDevices,
+                onCheckedChange = { confirmOnOtherDevices = it },
+            )
             SectionFooter(
                 if (addsLeft > 0) "$addsLeft of ${DeliveryRepository.ADD_LIMIT} additions left today (Parcel's limit)."
                 else "You've used today's ${DeliveryRepository.ADD_LIMIT} additions. Add it on your Mac, or try tomorrow.",
@@ -470,15 +470,15 @@ private fun CarrierPicker(
 
 @Composable
 private fun CarrierRow(carrier: Carrier, selected: Boolean, index: Int, count: Int, onClick: () -> Unit) {
-    GroupCard(index = index, count = count) {
-        ListRow(
-            headline = carrier.name,
-            onClick = onClick,
-            trailing = if (selected) {
-                { Icon(Icons.Rounded.Check, "Selected", tint = MaterialTheme.colorScheme.primary) }
-            } else null,
-        )
-    }
+    ListRow(
+        index = index,
+        count = count,
+        headline = carrier.name,
+        onClick = onClick,
+        trailing = if (selected) {
+            { Icon(Icons.Rounded.Check, "Selected", tint = MaterialTheme.colorScheme.primary) }
+        } else null,
+    )
 }
 
 /** A tracking number found on the clipboard, with the copied text it came from. */
