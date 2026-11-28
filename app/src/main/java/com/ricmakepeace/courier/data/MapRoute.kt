@@ -51,9 +51,15 @@ object MapRoute {
         return s.ifEmpty { tidy }
     }
 
-    /** Geocoder queries worth making, in the order they appear (see [cleanLocationQuery]). */
+    /**
+     * Where [e] happened: the carrier's location, or for an update without one, a place its text
+     * names ("Package in Romford delivery center…" → "Romford", see [PlaceInText]).
+     */
+    fun placeOf(e: DeliveryEvent): String? = e.location.cleaned() ?: PlaceInText.find(e.text)
+
+    /** Geocoder queries worth making, in the order they appear (see [placeOf], [cleanLocationQuery]). */
     fun locationsToLookUp(events: List<DeliveryEvent>): List<String> =
-        events.mapNotNull { it.location.cleaned()?.let(::cleanLocationQuery) }.distinct()
+        events.mapNotNull { placeOf(it)?.let(::cleanLocationQuery) }.distinct()
 
     /**
      * The route line as pieces that never cross the ±180° meridian. Where a leg does (a jump of
@@ -93,7 +99,7 @@ object MapRoute {
      */
     fun stops(events: List<DeliveryEvent>, candidates: Map<String, List<GeoPoint>>): List<RouteStop> {
         val located = events.asReversed().mapNotNull { e ->
-            val name = e.location.cleaned() ?: return@mapNotNull null
+            val name = placeOf(e) ?: return@mapNotNull null
             val options = candidates[cleanLocationQuery(name)].orEmpty()
             if (options.isEmpty()) null else Triple(name, options, e)
         }

@@ -159,7 +159,8 @@ fun rememberRouteStops(events: List<DeliveryEvent>): List<RouteStop> {
 }
 
 /**
- * Where the parcel has been, from the carrier's scan locations. Shows nothing until at least
+ * Where the parcel has been, from the carrier's scan locations (or places named in updates
+ * without one, see [MapRoute.placeOf]). Shows nothing until at least
  * one location has coordinates, so deliveries without locations (often Amazon) get no card.
  */
 @Composable
@@ -203,7 +204,7 @@ fun DeliveryMapCard(delivery: Delivery, stops: List<RouteStop>) {
             }
         }
     }
-    SectionFooter("Approximate, based on the carrier's scan locations.")
+    SectionFooter("Approximate, based on the places in the carrier's updates.")
 
     if (fullScreen) {
         FullScreenMap(delivery, stops, accent, onClose = { fullScreen = false })
