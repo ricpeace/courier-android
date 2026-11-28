@@ -1,5 +1,8 @@
 package com.ricmakepeace.courier.ui
 
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.ButtonDefaults
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.os.Build
@@ -105,7 +108,7 @@ fun DeliveryDetailScreen(
                     val trackingUrl = delivery?.let { TrackingLinks.url(it.carrierCode, it.trackingNumber) }
                     if (trackingUrl != null) {
                         val uri = LocalUriHandler.current
-                        IconButton(onClick = {
+                        IconButton(shapes = IconButtonDefaults.shapes(), onClick = {
                             // Opens the browser, or the carrier's own app if it handles the link.
                             if (runCatching { uri.openUri(trackingUrl) }.isFailure) onMessage("Couldn't open a browser")
                         }) {
@@ -116,16 +119,23 @@ fun DeliveryDetailScreen(
                         }
                     }
                     if (delivery != null && notificationsOn != null) {
+                        // "On" means muted: the button fills in and turns into a rounded square, so a
+                        // muted delivery stands out, and TalkBack hears "Mute this delivery, checked".
                         IconToggleButton(
-                            checked = notificationsOn,
-                            onCheckedChange = { on ->
-                                onNotificationsChange(on)
-                                onMessage(if (on) "Notifications on for this delivery" else "Notifications muted for this delivery")
+                            checked = !notificationsOn,
+                            onCheckedChange = { muted ->
+                                onNotificationsChange(!muted)
+                                onMessage(if (muted) "Notifications muted for this delivery" else "Notifications on for this delivery")
                             },
+                            shapes = IconButtonDefaults.toggleableShapes(),
+                            colors = IconButtonDefaults.iconToggleButtonColors(
+                                checkedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                checkedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            ),
                         ) {
                             Icon(
                                 if (notificationsOn) Icons.Rounded.Notifications else Icons.Rounded.NotificationsOff,
-                                contentDescription = "Notifications for this delivery",
+                                contentDescription = "Mute this delivery",
                             )
                         }
                     }
@@ -145,6 +155,10 @@ fun DeliveryDetailScreen(
             // On a tablet the history would otherwise run the whole width of the pane. Phones,
             // even on their side, keep the full width they always had.
             val side = if (LocalTwoPane.current) sideInset(maxWidth, ReadingMaxWidth) else 0.dp
+            // "Show all updates" fades the extra updates in and slides what's below them down,
+            // with the theme's springs (and back again for "Show fewer").
+            val fade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+            val move = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
@@ -185,16 +199,17 @@ fun DeliveryDetailScreen(
                     val collapsed = !showAllHistory && expandable
                     val shown = if (collapsed) events.take(HISTORY_PREVIEW) else events
                     val cards = shown.size + if (expandable) 1 else 0
-                    itemsIndexed(shown) { i, event ->
+                    itemsIndexed(shown, key = { i, _ -> "event-$i" }) { i, event ->
                         // One card for the whole history, so the line runs unbroken from stop to stop.
-                        GroupCard(index = i, count = cards, joined = true) {
+                        GroupCard(index = i, count = cards, joined = true, modifier = Modifier.animateItem(fade, move, fade)) {
                             TimelineRow(event, isFirst = i == 0, isLast = i == shown.lastIndex, accent = delivery.status.color)
                         }
                     }
                     if (expandable) {
                         item(key = "history-toggle") {
-                            GroupCard(index = cards - 1, count = cards, joined = true) {
+                            GroupCard(index = cards - 1, count = cards, joined = true, modifier = Modifier.animateItem(fade, move, fade)) {
                                 TextButton(
+                                    shapes = ButtonDefaults.shapes(),
                                     onClick = {
                                         showAllHistory = collapsed
                                         // Folding a long list from far down would leave the map on screen
@@ -211,8 +226,8 @@ fun DeliveryDetailScreen(
                 }
 
                 if (stops.isNotEmpty()) {
-                    item(key = "map-heading") { HiddenHeading("Route map") }
-                    item(key = "map") { DeliveryMapCard(delivery, stops) }
+                    item(key = "map-heading") { Box(Modifier.animateItem(fade, move, fade)) { HiddenHeading("Route map") } }
+                    item(key = "map") { Column(Modifier.animateItem(fade, move, fade)) { DeliveryMapCard(delivery, stops) } }
                 }
             }
         }
@@ -249,7 +264,7 @@ private fun Header(d: Delivery, carrier: String, onCopy: () -> Unit) {
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f, fill = false),
                 )
-                IconButton(onClick = onCopy) {
+                IconButton(shapes = IconButtonDefaults.shapes(), onClick = onCopy) {
                     Icon(
                         Icons.Rounded.ContentCopy, "Copy tracking number",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp),

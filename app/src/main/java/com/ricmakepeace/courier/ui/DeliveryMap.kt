@@ -1,5 +1,6 @@
 package com.ricmakepeace.courier.ui
 
+import androidx.compose.material3.IconButtonDefaults
 import android.graphics.RectF
 import android.view.View
 import android.view.ViewGroup
@@ -303,7 +304,7 @@ private fun StopCard(
 
 @Composable
 private fun StepButton(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
-    IconButton(onClick = onClick, enabled = enabled) { Icon(icon, label) }
+    IconButton(shapes = IconButtonDefaults.shapes(), onClick = onClick, enabled = enabled) { Icon(icon, label) }
 }
 
 @Composable

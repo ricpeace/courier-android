@@ -1,5 +1,7 @@
 package com.ricmakepeace.courier.ui
 
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -99,9 +101,9 @@ fun DeliveryListScreen(
                     // finger that can't drag (WCAG 2.1.1, 2.5.7). Off while a refresh runs, as a pull
                     // can't start a second one either; the pull indicator shows it's busy.
                     if (state.hasKey) {
-                        IconButton(onClick = onRefresh, enabled = !state.refreshing) { Icon(Icons.Rounded.Refresh, "Refresh") }
+                        IconButton(shapes = IconButtonDefaults.shapes(), onClick = onRefresh, enabled = !state.refreshing) { Icon(Icons.Rounded.Refresh, "Refresh") }
                     }
-                    IconButton(onClick = onSettings) { Icon(Icons.Rounded.Settings, "Settings") }
+                    IconButton(shapes = IconButtonDefaults.shapes(), onClick = onSettings) { Icon(Icons.Rounded.Settings, "Settings") }
                 },
                 scrollBehavior = scroll,
             )
@@ -280,8 +282,8 @@ private fun ConnectCard(onSettings: () -> Unit) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 8.dp, bottom = 16.dp),
         )
-        Button(onClick = onSettings, modifier = Modifier.fillMaxWidth()) { Text("Add API key") }
-        TextButton(onClick = { uri.openUri(PARCEL_URL) }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
+        Button(shapes = ButtonDefaults.shapes(), onClick = onSettings, modifier = Modifier.fillMaxWidth()) { Text("Add API key") }
+        TextButton(shapes = ButtonDefaults.shapes(), onClick = { uri.openUri(PARCEL_URL) }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
             Text("Get Parcel Premium")
         }
     }

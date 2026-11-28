@@ -1,5 +1,6 @@
 package com.ricmakepeace.courier.ui
 
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.FocusInteraction
 import androidx.compose.foundation.interaction.InteractionSource
@@ -195,7 +196,7 @@ fun SectionFooter(text: String) {
 /** Standard Material back arrow for a top app bar. */
 @Composable
 fun BackButton(onClick: () -> Unit) {
-    IconButton(onClick = onClick) {
+    IconButton(shapes = IconButtonDefaults.shapes(), onClick = onClick) {
         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
     }
 }
@@ -203,7 +204,7 @@ fun BackButton(onClick: () -> Unit) {
 /** Close (X) for full-screen dialogs such as Add Delivery. */
 @Composable
 fun CloseButton(onClick: () -> Unit, label: String = "Close") {
-    IconButton(onClick = onClick) {
+    IconButton(shapes = IconButtonDefaults.shapes(), onClick = onClick) {
         Icon(Icons.Rounded.Close, contentDescription = label)
     }
 }

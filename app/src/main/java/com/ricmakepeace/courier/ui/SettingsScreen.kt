@@ -1,5 +1,7 @@
 package com.ricmakepeace.courier.ui
 
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.text.input.clearText
@@ -141,7 +143,7 @@ fun SettingsScreen(
                     textObfuscationMode = if (showKey) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
                     trailingIcon = {
-                        IconButton(onClick = { showKey = !showKey }) {
+                        IconButton(shapes = IconButtonDefaults.shapes(), onClick = { showKey = !showKey }) {
                             Icon(
                                 if (showKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
                                 if (showKey) "Hide key" else "Show key",
@@ -151,6 +153,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
                 )
                 Button(
+                    shapes = ButtonDefaults.shapes(),
                     onClick = { onSaveKey(keyInput.text.toString().trim()); keyInput.clearText() },
                     enabled = keyInput.text.isNotBlank(),
                     modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
@@ -374,8 +377,8 @@ private fun TimeDialog(title: String, initial: LocalTime, onDismiss: () -> Unit,
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = { TimePicker(state = state) },
-        confirmButton = { TextButton(onClick = { onConfirm(state.hour * 60 + state.minute) }) { Text("Set") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { TextButton(shapes = ButtonDefaults.shapes(), onClick = { onConfirm(state.hour * 60 + state.minute) }) { Text("Set") } },
+        dismissButton = { TextButton(shapes = ButtonDefaults.shapes(), onClick = onDismiss) { Text("Cancel") } },
     )
 }
 

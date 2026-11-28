@@ -1,5 +1,7 @@
 package com.ricmakepeace.courier.ui
 
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.ButtonDefaults
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
@@ -189,6 +191,7 @@ fun AddDeliveryScreen(
                 navigationIcon = { CloseButton(onCancel, label = "Cancel") },
                 actions = {
                     Button(
+                        shapes = ButtonDefaults.shapes(),
                         onClick = ::submit,
                         enabled = canSubmit,
                         modifier = Modifier.padding(end = 8.dp),
@@ -288,7 +291,7 @@ fun AddDeliveryScreen(
                 },
                 leading = { Icon(Icons.Rounded.LocalShipping, null) },
                 trailing = if (carriers.isEmpty() && carriersLoaded) {
-                    { TextButton(onClick = onRetryCarriers) { Text("Retry") } }
+                    { TextButton(shapes = ButtonDefaults.shapes(), onClick = onRetryCarriers) { Text("Retry") } }
                 } else null,
             )
 
@@ -353,7 +356,7 @@ fun AddDeliveryScreen(
 @Composable
 private fun ScanButton(scanner: ScanPhase, onScan: () -> Unit) {
     if (!scanner.busy) {
-        IconButton(onClick = onScan) {
+        IconButton(shapes = IconButtonDefaults.shapes(), onClick = onScan) {
             Icon(painterResource(R.drawable.ic_barcode_scanner), contentDescription = "Scan barcode")
         }
         return

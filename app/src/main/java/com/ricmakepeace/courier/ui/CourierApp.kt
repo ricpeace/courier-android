@@ -1,5 +1,6 @@
 package com.ricmakepeace.courier.ui
 
+import androidx.compose.ui.unit.IntOffset
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -188,15 +189,19 @@ fun CourierApp(vm: MainViewModel) {
         main = {
             // One AnimatedContent for both layouts, always at this spot: when the window changes shape
             // only the list moves, so an open screen (and Add's typed text) is never rebuilt.
+            // The theme's spring motion (Material 3 Expressive): screens move with its spatial
+            // spring and fade with its effects spring, so navigation matches the rest of the app.
+            val slide = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
+            val fade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
             AnimatedContent(
                 targetState = Panes.mainRoute(route, twoPane),
                 transitionSpec = {
                     when (Panes.motion(initialState, targetState, twoPane)) {
-                        Motion.RISE -> slideInVertically { it } togetherWith fadeOut()
-                        Motion.SINK -> fadeIn() togetherWith slideOutVertically { it }
-                        Motion.BACK -> slideInHorizontally { -it / 3 } togetherWith slideOutHorizontally { it }
-                        Motion.FORWARD -> slideInHorizontally { it } togetherWith slideOutHorizontally { -it / 3 }
-                        Motion.FADE -> fadeIn() togetherWith fadeOut()
+                        Motion.RISE -> slideInVertically(slide) { it } togetherWith fadeOut(fade)
+                        Motion.SINK -> fadeIn(fade) togetherWith slideOutVertically(slide) { it }
+                        Motion.BACK -> slideInHorizontally(slide) { -it / 3 } togetherWith slideOutHorizontally(slide) { it }
+                        Motion.FORWARD -> slideInHorizontally(slide) { it } togetherWith slideOutHorizontally(slide) { -it / 3 }
+                        Motion.FADE -> fadeIn(fade) togetherWith fadeOut(fade)
                         Motion.NONE -> EnterTransition.None togetherWith ExitTransition.None
                     }
                 },
