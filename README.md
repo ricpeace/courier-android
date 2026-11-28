@@ -13,7 +13,7 @@ official API (Premium). Same account as Parcel on your Mac and iPhone, so everyt
 - Full tracking history per package
 - Add a delivery (tracking number + carrier, postcode/email where the carrier needs it); the carrier is
   guessed from the tracking number's format, and you can pick a different one
-- Scan a label's barcode to fill in the tracking number (the button in the tracking number field).
+- Scan a label's barcode to fill in the tracking number (the "Scan barcode" button under the tracking number field).
   Uses Google's code scanner, so Courier needs no camera permission; the scanner downloads through
   Google Play services the first time if it isn't on the phone yet. Label barcodes that hold more
   than the number (USPS's ZIP prefix, FedEx's 34-digit barcode, DPD's routing data, Royal Mail's

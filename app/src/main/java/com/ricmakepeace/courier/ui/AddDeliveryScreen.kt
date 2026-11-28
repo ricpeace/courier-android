@@ -1,6 +1,8 @@
 package com.ricmakepeace.courier.ui
 
-import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.ButtonDefaults
 import android.content.ClipDescription
 import android.content.ClipboardManager
@@ -27,9 +29,6 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.autofill.ContentType
@@ -250,16 +249,6 @@ fun AddDeliveryScreen(
                     onValueChange = { tracking = it },
                     label = { Text("Tracking number") },
                     singleLine = true,
-                    trailingIcon = { ScanButton(scanner, onScan) },
-                    supportingText = if (scanner is ScanPhase.Downloading) {
-                        {
-                            val p = scanner.progress
-                            Text(
-                                if (p == null) "Downloading the barcode scanner…"
-                                else "Downloading the barcode scanner… ${(p * 100).roundToInt()}%",
-                            )
-                        }
-                    } else null,
                     keyboardOptions = KeyboardOptions(
                         capitalization = KeyboardCapitalization.Characters,
                         keyboardType = KeyboardType.Ascii,
@@ -268,6 +257,7 @@ fun AddDeliveryScreen(
                     ),
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                 )
+                ScanButton(scanner, onScan, Modifier.padding(top = 12.dp))
             }
 
             SectionTitle("Carrier")
@@ -352,30 +342,46 @@ fun AddDeliveryScreen(
     }
 }
 
-/** The tracking field's trailing button: opens the scanner, or shows progress while it gets ready. */
+/**
+ * Opens the barcode scanner: a full-width labelled button under the tracking field, easier to find
+ * and to hit than the icon that used to sit inside the field. While the scanner gets ready (or
+ * downloads) it shows progress and ignores taps; TalkBack hears that once, not every percent.
+ */
 @Composable
-private fun ScanButton(scanner: ScanPhase, onScan: () -> Unit) {
-    if (!scanner.busy) {
-        IconButton(shapes = IconButtonDefaults.shapes(), onClick = onScan) {
-            Icon(painterResource(R.drawable.ic_barcode_scanner), contentDescription = "Scan barcode")
-        }
-        return
-    }
-    Box(
-        Modifier
-            .minimumInteractiveComponentSize()
+private fun ScanButton(scanner: ScanPhase, onScan: () -> Unit, modifier: Modifier = Modifier) {
+    val progress = (scanner as? ScanPhase.Downloading)?.progress
+    FilledTonalButton(
+        onClick = onScan,
+        enabled = !scanner.busy,
+        shapes = ButtonDefaults.shapes(),
+        modifier = modifier
+            .fillMaxWidth()
             .semantics {
-                contentDescription = "Getting the barcode scanner ready"
-                // Takes the place of the button just tapped, so say what's happening.
-                liveRegion = LiveRegionMode.Polite
+                if (scanner.busy) {
+                    contentDescription = "Getting the barcode scanner ready"
+                    // Takes the place of the button just tapped, so say what's happening.
+                    liveRegion = LiveRegionMode.Polite
+                }
             },
-        contentAlignment = Alignment.Center,
     ) {
-        val progress = (scanner as? ScanPhase.Downloading)?.progress
-        if (progress != null) {
-            CircularProgressIndicator(progress = { progress }, modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+        if (scanner.busy) {
+            if (progress != null) {
+                CircularProgressIndicator(progress = { progress }, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+            } else {
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            }
+            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+            Text(
+                when {
+                    scanner !is ScanPhase.Downloading -> "Getting the scanner ready…"
+                    progress == null -> "Downloading the scanner…"
+                    else -> "Downloading the scanner… ${(progress * 100).roundToInt()}%"
+                },
+            )
         } else {
-            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+            Icon(painterResource(R.drawable.ic_barcode_scanner), contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+            Text("Scan barcode")
         }
     }
 }
