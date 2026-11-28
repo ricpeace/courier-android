@@ -412,6 +412,7 @@ private fun RouteMap(
         // Texture mode so the map clips to the rounded card and slides with screen transitions.
         MapView(context, MapLibreMapOptions.createFromAttributes(context).textureMode(true)).apply {
             onCreate(null)
+            revealWhenDrawn(this)
             if (!interactive) {
                 // The preview is a picture under a tappable overlay. TalkBack and the keyboard should
                 // land on the overlay, not on MapLibre's own view ("drag with two fingers", which
@@ -439,6 +440,8 @@ private fun RouteMap(
                     isAttributionEnabled = true
                 }
                 map.setStyle(Style.Builder().fromUri(if (dark) STYLE_DARK else STYLE_LIGHT)) { style ->
+                    // Offline or slow tiles: show the route anyway rather than an empty card.
+                    mapView.postDelayed({ reveal(mapView) }, MAP_REVEAL_ANYWAY_MS)
                     addRoute(style, stops, palette)
                     map.moveCamera(CameraUpdateFactory.newCameraPosition(routeCamera(map, stops, fitPadding)))
                     controller?.attach(map, fitPadding)
@@ -599,6 +602,26 @@ private fun routeCamera(map: MapLibreMap, stops: List<RouteStop>, padding: IntAr
 private fun GeoPoint.toLatLng() = LatLng(lat, lon)
 private fun GeoPoint.toPoint(): Point = Point.fromLngLat(lon, lat)
 private fun Point.toLatLng() = LatLng(latitude(), longitude())
+
+/** How long the map takes to fade in once drawn. */
+private const val MAP_FADE_MS = 250L
+/** The longest a map stays hidden after its style loads, waiting for its tiles. */
+private const val MAP_REVEAL_ANYWAY_MS = 1500L
+
+/**
+ * A new map draws its route straight away but its streets only once the tiles arrive, so it
+ * showed as a pale box with a line on it while the screen slid in. Until it has drawn everything
+ * it stays see-through (the card behind shows), then fades in.
+ */
+private fun revealWhenDrawn(mapView: MapView) {
+    mapView.alpha = 0f
+    mapView.addOnDidFinishRenderingMapListener { fully -> if (fully) reveal(mapView) }
+}
+
+/** Fades [mapView] in, once: it fires again on later redraws, which only see an alpha above 0. */
+private fun reveal(mapView: MapView) {
+    if (mapView.alpha == 0f) mapView.animate().alpha(1f).setDuration(MAP_FADE_MS)
+}
 
 /** Keeps MapView.onResume/onPause paired, whichever of the screen or [MapLifecycle]'s `paused` asks. */
 private class MapResumeState(private val mapView: MapView) {
