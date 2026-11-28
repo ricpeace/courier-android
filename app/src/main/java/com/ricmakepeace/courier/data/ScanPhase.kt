@@ -23,6 +23,21 @@ sealed interface ScanPhase {
      */
     val acceptsTap: Boolean get() = !busy
 
+    /**
+     * What TalkBack says for the scan button while it's busy, or null when it isn't (then it reads
+     * the visible "Scan barcode"). It starts with the visible wording and gives a download's
+     * progress in quarters, so this live text changes only a few times, not at every percent.
+     */
+    val spokenStatus: String?
+        get() = when (this) {
+            Checking -> "Getting the barcode scanner ready"
+            is Downloading -> {
+                val quarter = progress?.let { (it * 4).toInt().coerceIn(0, 3) } ?: 0
+                if (quarter == 0) "Downloading the barcode scanner" else "Downloading the barcode scanner, ${quarter * 25}%"
+            }
+            else -> null
+        }
+
     fun next(event: ScanEvent): ScanPhase = when (event) {
         ScanEvent.Tap -> if (acceptsTap) Checking else this
         // A late progress report (after the scanner opened, or the scan ended) changes nothing.

@@ -51,4 +51,20 @@ class ScanPhaseTest {
             assertFalse(p.next(ScanEvent.Ended).busy)
         }
     }
+
+    @Test
+    fun spokenStatusChangesOnlyBetweenStepsAndQuarters() {
+        assertEquals(null, ScanPhase.Idle.spokenStatus)
+        assertEquals(null, ScanPhase.Scanning.spokenStatus)
+        assertEquals("Getting the barcode scanner ready", ScanPhase.Checking.spokenStatus)
+        assertEquals("Downloading the barcode scanner", ScanPhase.Downloading(null).spokenStatus)
+        assertEquals("Downloading the barcode scanner", ScanPhase.Downloading(0.24f).spokenStatus)
+        assertEquals("Downloading the barcode scanner, 25%", ScanPhase.Downloading(0.25f).spokenStatus)
+        assertEquals("Downloading the barcode scanner, 50%", ScanPhase.Downloading(0.6f).spokenStatus)
+        // Never "100%" while still downloading: the last quarter reads 75% until it's done.
+        assertEquals("Downloading the barcode scanner, 75%", ScanPhase.Downloading(1f).spokenStatus)
+        // 101 visible percent steps make at most four distinct announcements.
+        val spoken = (0..100).map { ScanPhase.Downloading(it / 100f).spokenStatus }.distinct()
+        assertEquals(4, spoken.size)
+    }
 }

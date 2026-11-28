@@ -1,23 +1,24 @@
 package com.ricmakepeace.courier.ui
 
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.ButtonDefaults
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -28,21 +29,15 @@ import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.autofill.ContentType
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.contentType
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
-import kotlin.math.roundToInt
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -53,37 +48,45 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.runtime.SideEffect
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.foundation.layout.calculateEndPadding
-import androidx.compose.foundation.layout.calculateStartPadding
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import com.ricmakepeace.courier.R
 import com.ricmakepeace.courier.data.Carrier
-import com.ricmakepeace.courier.data.ScanPhase
 import com.ricmakepeace.courier.data.CarrierDetector
 import com.ricmakepeace.courier.data.DeliveryRepository
 import com.ricmakepeace.courier.data.ExtractedDelivery
 import com.ricmakepeace.courier.data.NewDelivery
+import com.ricmakepeace.courier.data.ScanPhase
 import com.ricmakepeace.courier.data.TrackingMatch
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -344,39 +347,49 @@ fun AddDeliveryScreen(
 
 /**
  * Opens the barcode scanner: a full-width labelled button under the tracking field, easier to find
- * and to hit than the icon that used to sit inside the field. While the scanner gets ready (or
- * downloads) it shows progress and ignores taps; TalkBack hears that once, not every percent.
+ * and to hit than the icon that used to sit inside the field.
+ *
+ * While the scanner gets ready or downloads, the button shows a spinner and what's happening, with
+ * the exact percent. It stays enabled, so the text keeps full contrast and keyboard focus stays on
+ * it, but taps are ignored ([ScanPhase.acceptsTap]) and TalkBack hears it as unavailable. TalkBack's
+ * text ([ScanPhase.spokenStatus]) changes only between steps and at each quarter of a download, and it's
+ * a live region, so it's announced a handful of times instead of at every percent.
  */
 @Composable
 private fun ScanButton(scanner: ScanPhase, onScan: () -> Unit, modifier: Modifier = Modifier) {
     val progress = (scanner as? ScanPhase.Downloading)?.progress
+    val spoken = scanner.spokenStatus
     FilledTonalButton(
-        onClick = onScan,
-        enabled = !scanner.busy,
+        onClick = { if (scanner.acceptsTap) onScan() },
         shapes = ButtonDefaults.shapes(),
         modifier = modifier
             .fillMaxWidth()
             .semantics {
-                if (scanner.busy) {
-                    contentDescription = "Getting the barcode scanner ready"
-                    // Takes the place of the button just tapped, so say what's happening.
+                if (spoken != null) {
+                    contentDescription = spoken
                     liveRegion = LiveRegionMode.Polite
+                    disabled()
                 }
             },
     ) {
         if (scanner.busy) {
+            // Hidden from TalkBack: the spinner's progress would be announced on every change.
+            val spinner = Modifier.size(18.dp).clearAndSetSemantics {}
+            val color = LocalContentColor.current
             if (progress != null) {
-                CircularProgressIndicator(progress = { progress }, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                CircularProgressIndicator(progress = { progress }, modifier = spinner, color = color, strokeWidth = 2.dp)
             } else {
-                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                CircularProgressIndicator(spinner, color = color, strokeWidth = 2.dp)
             }
             Spacer(Modifier.width(ButtonDefaults.IconSpacing))
             Text(
                 when {
-                    scanner !is ScanPhase.Downloading -> "Getting the scanner ready…"
-                    progress == null -> "Downloading the scanner…"
-                    else -> "Downloading the scanner… ${(progress * 100).roundToInt()}%"
+                    scanner !is ScanPhase.Downloading -> "Getting the barcode scanner ready…"
+                    progress == null -> "Downloading the barcode scanner…"
+                    else -> "Downloading the barcode scanner… ${(progress * 100).roundToInt()}%"
                 },
+                // Same-width digits, so the centred label doesn't shift as the percent grows.
+                style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
             )
         } else {
             Icon(painterResource(R.drawable.ic_barcode_scanner), contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
