@@ -184,21 +184,21 @@ fun CourierApp(vm: MainViewModel) {
     // cancelling puts it back. Only registered off the list, so on the list the system shows its
     // back-to-home preview. Beside the list, "back to the list" empties the second pane.
     PredictiveBackHandler(enabled = route != LIST) { progress ->
-        // A swipe that starts while a tap's move is still playing doesn't preview: seeking would
-        // first jump that move to its end. Letting go still goes back.
-        val preview = navigation.currentState == navigation.targetState
-        if (preview) swiping = true
+        // A swipe that starts while a screen is still settling (people swipe back fast) first
+        // finishes that move. Until it ends the transition still counts the old screen as current,
+        // so seeking back to the list would seek from the list to itself and show no preview. By
+        // then the move is nearly done, so the jump is slight.
+        if (navigation.currentState != navigation.targetState) navigation.snapTo(navigation.targetState)
+        swiping = true
         var returning = false
         try {
-            progress.collect { event ->
-                if (preview) navigation.seekTo(event.progress, Panes.mainRoute(LIST, currentTwoPane))
-            }
+            progress.collect { event -> navigation.seekTo(event.progress, Panes.mainRoute(LIST, currentTwoPane)) }
             if (route == ADD) closeAdd() else route = LIST
         } catch (e: CancellationException) {
             // Cancelled, or cut short by the route changing underneath: settle on the screen the
             // route now names, at the swipe's pace, and only then hand taps back their springs.
-            returning = preview
-            if (preview) navigationScope.launch {
+            returning = true
+            navigationScope.launch {
                 try { navigation.animateTo(currentMainRoute) } finally { swiping = false }
             }
             throw e
