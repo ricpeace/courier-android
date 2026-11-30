@@ -46,8 +46,10 @@ android {
     testOptions {
         // Only for Glance's render tests (widget/WidgetContentTest): its unit-test host fills an
         // android.os.Bundle with the widget's options, and on the plain JVM that's a stub that
-        // throws. No other test needs or should rely on it (they don't touch Android classes).
+        // throws. No other test needs or should rely on it (Robolectric tests bring their own Android).
         unitTests.isReturnDefaultValues = true
+        // Robolectric (MainViewModelTest) reads the app's merged resources and manifest.
+        unitTests.isIncludeAndroidResources = true
     }
 }
 
@@ -83,6 +85,11 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20260814")
     testImplementation("androidx.glance:glance-appwidget-testing:1.2.0")
+    // MainViewModelTest: an Android runtime on the JVM (SDK 37 is the newest 4.18.1 has), a test
+    // WorkManager, and a test main dispatcher for viewModelScope.
+    testImplementation("org.robolectric:robolectric:4.18.1")
+    testImplementation("androidx.work:work-testing:2.12.0")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
 
     // The on-device Gemini Nano eval (androidTest/.../OnDeviceAiEvalTest.kt); runs on a phone.
     androidTestImplementation("androidx.test:runner:1.7.0")

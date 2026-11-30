@@ -100,9 +100,16 @@ data class UiState(
     val visibleDeliveries: List<Delivery> = if (demoDeliveries.isEmpty()) deliveries else demoDeliveries + deliveries
 }
 
-class MainViewModel(app: Application) : AndroidViewModel(app) {
+class MainViewModel
+/** For tests: a repository on a fake Parcel, and an AI that never reaches ML Kit. */
+internal constructor(
+    app: Application,
+    private val repo: DeliveryRepository,
+    private val ai: OnDeviceAi,
+) : AndroidViewModel(app) {
 
-    private val repo = DeliveryRepository.get(app)
+    /** The app's own: the shared repository and AI (the system's view model factory calls this). */
+    constructor(app: Application) : this(app, DeliveryRepository.get(app), OnDeviceAi.get(DeliveryRepository.get(app)))
 
     private val _state = MutableStateFlow(
         UiState(
@@ -128,8 +135,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** A tracking number shared from another app, waiting for the Add screen to take it. */
     private val _addPrefill = MutableStateFlow<TrackingMatch?>(null)
     val addPrefill = _addPrefill.asStateFlow()
-
-    private val ai = OnDeviceAi.get(repo)
 
     /** Whether an API key is saved: what [UiState.hasKey] and the connected-only extras follow. */
     private val keySaved: Boolean get() = repo.apiKey != null
