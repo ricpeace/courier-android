@@ -52,6 +52,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -170,6 +171,10 @@ fun CourierApp(vm: MainViewModel) {
     val navigation = remember { SeekableTransitionState(mainRoute) }
     LaunchedEffect(mainRoute) { navigation.animateTo(mainRoute) }
     val navigationScope = rememberCoroutineScope()
+    // Read inside the swipe, which outlives the composition it started in: the route can change
+    // meanwhile (an add finishing closes Add), and so can the layout (unfolding).
+    val currentMainRoute by rememberUpdatedState(mainRoute)
+    val currentTwoPane by rememberUpdatedState(twoPane)
     // True while a back swipe drives the transition: it then moves evenly with the finger (a spring
     // would race ahead of it), and finishes or returns at that pace when the swipe ends.
     var swiping by remember { mutableStateOf(false) }
@@ -179,17 +184,27 @@ fun CourierApp(vm: MainViewModel) {
     // cancelling puts it back. Only registered off the list, so on the list the system shows its
     // back-to-home preview. Beside the list, "back to the list" empties the second pane.
     PredictiveBackHandler(enabled = route != LIST) { progress ->
-        val back = Panes.mainRoute(LIST, twoPane)
-        swiping = true
+        // A swipe that starts while a tap's move is still playing doesn't preview: seeking would
+        // first jump that move to its end. Letting go still goes back.
+        val preview = navigation.currentState == navigation.targetState
+        if (preview) swiping = true
+        var returning = false
         try {
-            progress.collect { event -> navigation.seekTo(event.progress, back) }
+            progress.collect { event ->
+                if (preview) navigation.seekTo(event.progress, Panes.mainRoute(LIST, currentTwoPane))
+            }
             if (route == ADD) closeAdd() else route = LIST
         } catch (e: CancellationException) {
-            navigationScope.launch { navigation.animateTo(navigation.currentState) }
+            // Cancelled, or cut short by the route changing underneath: settle on the screen the
+            // route now names, at the swipe's pace, and only then hand taps back their springs.
+            returning = preview
+            if (preview) navigationScope.launch {
+                try { navigation.animateTo(currentMainRoute) } finally { swiping = false }
+            }
             throw e
         } finally {
-            // The transition already chose its specs when the swipe began; later taps get springs again.
-            swiping = false
+            // Letting go keeps the target the swipe chose, so its specs stand; taps get springs again.
+            if (!returning) swiping = false
         }
     }
 
