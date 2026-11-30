@@ -1,5 +1,6 @@
 package com.ricmakepeace.courier.ui
 
+import androidx.compose.material.icons.rounded.LocationOff
 import androidx.compose.material3.IconButtonDefaults
 import android.graphics.RectF
 import android.view.View
@@ -145,18 +146,34 @@ private const val CLUSTER_MAX_ZOOM = 14
 
 /**
  * The map's stops for these events (empty until the places are looked up, or if none are known).
+ * Null until the places have been looked up, so a screen can wait before saying there's no map.
  * Call it at screen level, not inside a lazy list item, so scrolling the card away and back
  * doesn't look everything up again and make the card collapse and reappear.
  */
 @Composable
-fun rememberRouteStops(events: List<DeliveryEvent>): List<RouteStop> {
+fun rememberRouteStops(events: List<DeliveryEvent>): List<RouteStop>? {
     val context = LocalContext.current
-    val stops by produceState(emptyList<RouteStop>(), events) {
+    val stops by produceState<List<RouteStop>?>(null, events) {
         val names = MapRoute.locationsToLookUp(events)
-        if (names.isEmpty()) return@produceState
-        value = MapRoute.stops(events, PlaceLookup.get(context).lookUp(names))
+        value = if (names.isEmpty()) emptyList() else MapRoute.stops(events, PlaceLookup.get(context).lookUp(names))
     }
     return stops
+}
+
+/**
+ * In place of the map when a delivery has updates but none of them can go on it: says why, so a
+ * missing map doesn't look like a fault. [hasPlaces] tells "the carrier names no places" from
+ * "its places couldn't be found on the map" (vague names, or no connection for the lookup).
+ */
+@Composable
+fun NoMapNote(hasPlaces: Boolean, modifier: Modifier = Modifier) {
+    ListRow(
+        headline = "No map for this delivery",
+        supporting = if (hasPlaces) "Couldn't find the carrier's places on the map."
+        else "The carrier's updates don't say where the parcel has been.",
+        leading = { Icon(Icons.Rounded.LocationOff, contentDescription = null) },
+        modifier = modifier,
+    )
 }
 
 /**

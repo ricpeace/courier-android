@@ -1,5 +1,6 @@
 package com.ricmakepeace.courier.ui
 
+import com.ricmakepeace.courier.data.MapRoute
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ButtonDefaults
@@ -225,9 +226,20 @@ fun DeliveryDetailScreen(
                     }
                 }
 
-                if (stops.isNotEmpty()) {
-                    item(key = "map-heading") { Box(Modifier.animateItem(fade, move, fade)) { HiddenHeading("Route map") } }
-                    item(key = "map") { Column(Modifier.animateItem(fade, move, fade)) { DeliveryMapCard(delivery, stops) } }
+                when {
+                    // Still looking the places up: show nothing yet rather than a note that flips to a map.
+                    stops == null -> Unit
+                    stops.isNotEmpty() -> {
+                        item(key = "map-heading") { Box(Modifier.animateItem(fade, move, fade)) { HiddenHeading("Route map") } }
+                        item(key = "map") { Column(Modifier.animateItem(fade, move, fade)) { DeliveryMapCard(delivery, stops) } }
+                    }
+                    // No updates at all already has its own message above.
+                    events.isNotEmpty() -> item(key = "map-none") {
+                        Column(Modifier.animateItem(fade, move, fade)) {
+                            HiddenHeading("Route map")
+                            NoMapNote(hasPlaces = events.any { MapRoute.placeOf(it) != null })
+                        }
+                    }
                 }
             }
         }
