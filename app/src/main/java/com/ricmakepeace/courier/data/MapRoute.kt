@@ -38,9 +38,11 @@ object MapRoute {
      * ("Hub 3 - Bristol" → "Bristol"), Royal Mail site codes after the town ("LANGLEY HWDC" →
      * "LANGLEY, United Kingdom"),
      * notes in brackets at the end ("Leeds (Delivered to neighbour)" → "Leeds") and extra spaces.
+     * A site whose name has no town in it ("North West Super Hub") becomes its town ([KnownSites]).
      * Falls back to the tidied text if nothing would be left.
      */
     fun cleanLocationQuery(raw: String): String {
+        KnownSites.townFor(raw)?.let { return it }
         val tidy = raw.squashSpaces().trim()
         var s = tidy
         while (true) {

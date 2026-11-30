@@ -65,6 +65,8 @@ object PlaceInText {
 
     /** The place [text] names, ready for [MapRoute.cleanLocationQuery], or null if it names none. */
     fun find(text: String): String? {
+        // A known site with no town in its name ("Arrived at the North West Super Hub").
+        KnownSites.townFor(text)?.let { return it }
         for (pattern in patterns) {
             for (match in pattern.findAll(text)) {
                 val place = keepNames(match.groupValues[1]) ?: continue
