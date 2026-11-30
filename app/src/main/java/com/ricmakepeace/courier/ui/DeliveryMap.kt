@@ -1,5 +1,7 @@
 package com.ricmakepeace.courier.ui
 
+import com.ricmakepeace.courier.data.DeliveryRepository
+import com.ricmakepeace.courier.data.TextPlaces
 import androidx.compose.material.icons.rounded.LocationOff
 import androidx.compose.material3.IconButtonDefaults
 import android.graphics.RectF
@@ -154,8 +156,19 @@ private const val CLUSTER_MAX_ZOOM = 14
 fun rememberRouteStops(events: List<DeliveryEvent>): List<RouteStop>? {
     val context = LocalContext.current
     val stops by produceState<List<RouteStop>?>(null, events) {
-        val names = MapRoute.locationsToLookUp(events)
-        value = if (names.isEmpty()) emptyList() else MapRoute.stops(events, PlaceLookup.get(context).lookUp(names))
+        val places = PlaceLookup.get(context)
+        suspend fun route(aiPlaces: Map<String, String>): List<RouteStop> {
+            val names = MapRoute.locationsToLookUp(events, aiPlaces)
+            return if (names.isEmpty()) emptyList() else MapRoute.stops(events, places.lookUp(names), aiPlaces)
+        }
+        val first = route(emptyMap())
+        // With the AI switch on, it also gets a go at updates the rules couldn't read.
+        val worthAsking = if (DeliveryRepository.get(context).onDeviceAiEnabled) MapRoute.textsWorthAsking(events) else emptyList()
+        // A map shows straight away; "no map" waits until the AI has had its go.
+        if (first.isNotEmpty() || worthAsking.isEmpty()) value = first
+        if (worthAsking.isEmpty()) return@produceState
+        val aiPlaces = TextPlaces.get(context).places(worthAsking)
+        value = if (aiPlaces.isEmpty()) first else route(aiPlaces)
     }
     return stops
 }

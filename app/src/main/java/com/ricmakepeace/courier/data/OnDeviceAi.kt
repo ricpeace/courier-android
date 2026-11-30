@@ -394,6 +394,17 @@ class OnDeviceAi internal constructor(
         return ask(AiPrompts.hubLocation(rawLocation, adjacentLocations)).map { AiPrompts.parseHubLocation(it, rawLocation) }
     }
 
+    /**
+     * The town or city a tracking update says the parcel is at or came from, as "City, Country",
+     * for updates the rules in [PlaceInText] couldn't read; null if it names none (or only where
+     * the parcel is going), or [AiReply.NotNow] when the AI couldn't be asked now.
+     */
+    suspend fun placeInUpdateReply(updateText: String): AiReply<String?> {
+        val text = updateText.trim().take(MAX_UPDATE_CHARS)
+        if (text.isEmpty()) return AiReply.NoAnswer
+        return ask(AiPrompts.placeInUpdate(text)).map { AiPrompts.parsePlaceInUpdate(it, text) }
+    }
+
     private inline fun <T> AiReply<String>.map(parse: (String) -> T): AiReply<T> = when (this) {
         is AiReply.Answered -> AiReply.Answered(parse(value))
         AiReply.NoAnswer -> AiReply.NoAnswer
@@ -481,6 +492,8 @@ class OnDeviceAi internal constructor(
         internal const val MAX_FAILURES = 3
         internal const val MAX_INPUT_CHARS = 3_000
         internal const val MAX_SHORTEN_CHARS = 300
+        /** Tracking updates are a line or two; anything longer is cut before asking where it was. */
+        internal const val MAX_UPDATE_CHARS = 300
 
         @Volatile private var instance: OnDeviceAi? = null
 
@@ -812,6 +825,31 @@ internal object AiPrompts {
             }
         }
         return line.replaceFirstChar { it.uppercaseChar() }
+    }
+
+    fun placeInUpdate(text: String): String = buildString {
+        appendLine("A parcel carrier's tracking update reads: \"$text\"")
+        appendLine("Which town or city does it say the parcel is at, or has just left?")
+        appendLine("Use only a town or city written in the update. Ignore people's names, carrier and company names, street addresses and where the parcel is going.")
+        appendLine("Reply with only \"City, Country\" on one line, or NONE if the update names no such town or city.")
+    }.trimEnd()
+
+    /**
+     * One "City, Country" line whose city is written in [text] (so the model can't make one up);
+     * null for NONE, no answer, or anything else.
+     */
+    fun parsePlaceInUpdate(answer: String, text: String): String? {
+        val line = stripFences(answer).lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: return null
+        val place = line
+            .removePrefix("Answer:").removePrefix("answer:")
+            .trim().trim('"', '\'', '`', '.', ' ')
+            .squashSpaces()
+        if (place.lowercase() in NO_ANSWER || place.contains("unknown", ignoreCase = true)) return null
+        if (place.length !in 2..MAX_PLACE || place.none(Char::isLetter)) return null
+        if (place.any { it in "{}[]<>|" }) return null
+        val city = compact(place.substringBefore(','))
+        if (city.length < 3 || city !in compact(text)) return null
+        return place
     }
 
     fun hubLocation(raw: String, adjacent: List<String>): String = buildString {

@@ -8,13 +8,13 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.text.format.DateFormat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import com.ricmakepeace.courier.MainActivity
 import com.ricmakepeace.courier.R
 import com.ricmakepeace.courier.data.Alert
@@ -288,7 +288,7 @@ object Notifier {
      */
     private fun trackingPageIntent(context: Context, d: Delivery): PendingIntent? {
         val url = TrackingLinks.url(d.carrierCode, d.trackingNumber) ?: return null
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+        val intent = Intent(Intent.ACTION_VIEW, url.toUri())
             .addCategory(Intent.CATEGORY_BROWSABLE)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         return PendingIntent.getActivity(

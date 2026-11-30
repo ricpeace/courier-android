@@ -75,6 +75,20 @@ object PlaceInText {
         return null
     }
 
+    /**
+     * Whether [text] has a capitalised word that could be a name (not a carrier, site, date or
+     * small word), so it's worth asking the on-device AI where it was when [find] found nothing.
+     * The first word doesn't count unless the whole update is in capitals, as it's capitalised anyway.
+     */
+    fun mightNameAPlace(text: String): Boolean {
+        val shouting = text.none(Char::isLowerCase)
+        val words = PHRASES.replace(text, " ").split(Regex("[^\\p{L}'’-]+")).filter { it.isNotEmpty() }
+        return words.withIndex().any { (i, word) ->
+            (i > 0 || shouting) && word.first().isUpperCase() && word.length >= 3 &&
+                word.trim('\'', '’', '-').lowercase() !in STOP
+        }
+    }
+
     /** [raw] without carrier names and generic words, or null if nothing that could be a place is left. */
     private fun keepNames(raw: String): String? {
         val words = PHRASES.replace(raw, " ").split(Regex("\\s+")).filter { word ->

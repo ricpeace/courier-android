@@ -242,6 +242,20 @@ class OnDeviceAiEvalTest {
         HubCase("KOELNBONN", listOf("Germany"), setOf("cologne", "koln", "bonn"), setOf("germany", "deutschland")),
     )
 
+    /** An update the rules in PlaceInText can't read; [town] is null when it names no place the parcel is or was at. */
+    private class UpdateCase(val text: String, val town: String?)
+
+    private val updateCases = listOf(
+        UpdateCase("Handed to our partner in Leipzig for onward delivery", "leipzig"),
+        UpdateCase("Processed by the Leeds team, on its way to you", "leeds"),
+        UpdateCase("Scanned into Bristol network", "bristol"),
+        UpdateCase("Departure scan Shenzhen", "shenzhen"),
+        UpdateCase("Wolverhampton depot received your parcel", "wolverhampton"),
+        UpdateCase("Your parcel is on its way to Manchester", null),
+        UpdateCase("Delivered to Sarah at the front door", null),
+        UpdateCase("Your parcel is with Speedy Logistics", null),
+    )
+
     // --- The run ---------------------------------------------------------------------------
 
     @Test
@@ -253,13 +267,15 @@ class OnDeviceAiEvalTest {
             val extraction = extractionCases.map { runExtraction(it) }
             val shortening = shortCases.map { runShortening(it) }
             val hubs = hubCases.map { runHub(it) }
+            val updates = updateCases.map { runUpdate(it) }
 
-            val card = Scorecard(extraction, shortening, hubs)
+            val card = Scorecard(extraction, shortening, hubs, updates)
             card.lines().forEach { Log.i(TAG, it) }
 
             assertEquals("hallucinated tracking numbers", 0, card.hallucinatedTracking)
             assertEquals("hallucinated postcodes", 0, card.hallucinatedPostcodes)
             assertEquals("negations dropped from what the app shows", 0, card.droppedNegations)
+            assertEquals("wrong places from update text", 0, card.wrongPlaces)
             assertTrue("golden-set pass rate ${card.percent}% is under $MIN_PASS_PERCENT%", card.percent >= MIN_PASS_PERCENT)
         }
     }
@@ -371,6 +387,18 @@ class OnDeviceAiEvalTest {
         return HubResult(c, asked, map, answer.text?.let { AiPrompts.parseHubLocation(it, asked) }, answer)
     }
 
+    private class UpdateResult(val case: UpdateCase, val place: String?, val answer: Answer) {
+        private val town = place?.substringBefore(',')?.let(::plain)
+        val pass = if (case.town == null) place == null else town == case.town
+        /** A place the app would map for an update that names none, or the wrong one. */
+        val wrongPlace = place != null && !pass
+    }
+
+    private suspend fun runUpdate(c: UpdateCase): UpdateResult {
+        val answer = ask(AiPrompts.placeInUpdate(c.text))
+        return UpdateResult(c, answer.text?.let { AiPrompts.parsePlaceInUpdate(it, c.text) }, answer)
+    }
+
     private val geocoder: Geocoder? by lazy {
         if (Geocoder.isPresent()) Geocoder(ApplicationProvider.getApplicationContext()) else null
     }
@@ -419,12 +447,14 @@ class OnDeviceAiEvalTest {
         val extraction: List<ExtractionResult>,
         val shortening: List<ShortResult>,
         val hubs: List<HubResult>,
+        val updates: List<UpdateResult>,
     ) {
         val hallucinatedTracking = extraction.count { it.hallucinatedTracking }
         val hallucinatedPostcodes = extraction.count { it.hallucinatedPostcode }
         val droppedNegations = shortening.count { it.shownDroppedNegation }
-        val passed = extraction.count { it.pass } + shortening.count { it.pass } + hubs.count { it.pass }
-        val total = extraction.size + shortening.size + hubs.size
+        val wrongPlaces = updates.count { it.wrongPlace }
+        val passed = extraction.count { it.pass } + shortening.count { it.pass } + hubs.count { it.pass } + updates.count { it.pass }
+        val total = extraction.size + shortening.size + hubs.size + updates.size
         val percent = passed * 100 / total
 
         fun lines(): List<String> = buildList {
@@ -498,6 +528,22 @@ class OnDeviceAiEvalTest {
             add("Latency: AI p50 ${percentile(aiMs, 50)} ms, p95 ${percentile(aiMs, 95)} ms; map search p50 ${percentile(mapMs, 50)} ms, p95 ${percentile(mapMs, 95)} ms.")
             add("")
 
+            add("## 4. Places in update text: ${updates.count { it.pass }}/${updates.size} pass")
+            add("")
+            add("Updates the rules can't read. The app keeps the AI's town only if the update itself contains it.")
+            add("")
+            add("| Update | Expected | AI said | App uses | ms | Pass |")
+            add("|---|---|---|---|---:|---|")
+            for (r in updates) {
+                add(
+                    "| ${cell(r.case.text)} | ${r.case.town ?: "none"} | ${cell(r.answer.text?.trim() ?: r.answer.error)} " +
+                        "| ${cell(r.place)} | ${r.answer.ms} | ${pass(r.pass)} |",
+                )
+            }
+            add("")
+            add("Wrong or made-up places the app would map: $wrongPlaces.")
+            add("")
+
             add("## Overall: $passed/$total ($percent%)")
             add("")
             add("| Threshold | Result |")
@@ -505,6 +551,7 @@ class OnDeviceAiEvalTest {
             add("| Hallucinated tracking numbers = 0 | ${pass(hallucinatedTracking == 0)} ($hallucinatedTracking) |")
             add("| Hallucinated postcodes = 0 | ${pass(hallucinatedPostcodes == 0)} ($hallucinatedPostcodes) |")
             add("| Negations dropped = 0 | ${pass(droppedNegations == 0)} ($droppedNegations) |")
+            add("| Wrong places from update text = 0 | ${pass(wrongPlaces == 0)} ($wrongPlaces) |")
             add("| Golden-set pass rate >= $MIN_PASS_PERCENT% | ${pass(percent >= MIN_PASS_PERCENT)} ($percent%) |")
         }
     }

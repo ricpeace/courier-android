@@ -627,4 +627,23 @@ class OnDeviceAiTest {
         assertFalse(AiPrompts.looksLikeMessage("AB123456789GB"))
         assertFalse(AiPrompts.looksLikeMessage("1Z999AA10123456784 thanks"))
     }
+
+    @Test
+    fun placeInUpdateAnswerMustNameATownFromTheUpdate() {
+        val text = "Handed to our partner in Leipzig for onward delivery"
+        assertTrue(AiPrompts.placeInUpdate(text).contains(text))
+        assertEquals("Leipzig, Germany", AiPrompts.parsePlaceInUpdate("Leipzig, Germany", text))
+        assertEquals("Leipzig, Germany", AiPrompts.parsePlaceInUpdate("Answer: \"Leipzig, Germany.\"\nIt's in Saxony.", text))
+        // Capitals and spacing don't matter for the check.
+        assertEquals("Milton Keynes, United Kingdom", AiPrompts.parsePlaceInUpdate("Milton Keynes, United Kingdom", "ARRIVED MILTONKEYNES SORT"))
+        // A town that isn't in the update is made up, so it's refused.
+        assertNull(AiPrompts.parsePlaceInUpdate("Berlin, Germany", text))
+        assertNull(AiPrompts.parsePlaceInUpdate("NONE", text))
+        assertNull(AiPrompts.parsePlaceInUpdate("none", text))
+        assertNull(AiPrompts.parsePlaceInUpdate("Unknown", text))
+        assertNull(AiPrompts.parsePlaceInUpdate("", text))
+        assertNull(AiPrompts.parsePlaceInUpdate("{\"city\": \"Leipzig\"}", text))
+        // Too short to be sure it's the town and not part of another word.
+        assertNull(AiPrompts.parsePlaceInUpdate("Le, France", text))
+    }
 }

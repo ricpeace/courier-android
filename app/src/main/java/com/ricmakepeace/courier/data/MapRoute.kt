@@ -55,11 +55,19 @@ object MapRoute {
      * Where [e] happened: the carrier's location, or for an update without one, a place its text
      * names ("Package in Romford delivery center…" → "Romford", see [PlaceInText]).
      */
-    fun placeOf(e: DeliveryEvent): String? = e.location.cleaned() ?: PlaceInText.find(e.text)
+    fun placeOf(e: DeliveryEvent, aiPlaces: Map<String, String> = emptyMap()): String? =
+        e.location.cleaned() ?: PlaceInText.find(e.text) ?: aiPlaces[e.text]
 
     /** Geocoder queries worth making, in the order they appear (see [placeOf], [cleanLocationQuery]). */
-    fun locationsToLookUp(events: List<DeliveryEvent>): List<String> =
-        events.mapNotNull { placeOf(it)?.let(::cleanLocationQuery) }.distinct()
+    fun locationsToLookUp(events: List<DeliveryEvent>, aiPlaces: Map<String, String> = emptyMap()): List<String> =
+        events.mapNotNull { placeOf(it, aiPlaces)?.let(::cleanLocationQuery) }.distinct()
+
+    /**
+     * Update texts worth asking the on-device AI about: no location and nothing the rules could
+     * read, but a word that might be a name ([PlaceInText.mightNameAPlace]). Each text once.
+     */
+    fun textsWorthAsking(events: List<DeliveryEvent>): List<String> =
+        events.filter { placeOf(it) == null && PlaceInText.mightNameAPlace(it.text) }.map { it.text }.distinct()
 
     /**
      * The route line as pieces that never cross the ±180° meridian. Where a leg does (a jump of
@@ -92,14 +100,19 @@ object MapRoute {
     /**
      * Stops in date order (oldest first), from events that are newest first.
      *
+     * [aiPlaces] holds places the on-device AI found in update texts ([TextPlaces]).
      * [candidates] holds each place's possible coordinates, best first; places with none are
      * skipped. Where a name has several (Bath, England or Bath, Maine), the one nearest the closest
      * unambiguous stop on the route wins. Back-to-back scans at one spot become one stop, and a
      * stop that leaps to another continent and straight back is dropped as a wrong lookup.
      */
-    fun stops(events: List<DeliveryEvent>, candidates: Map<String, List<GeoPoint>>): List<RouteStop> {
+    fun stops(
+        events: List<DeliveryEvent>,
+        candidates: Map<String, List<GeoPoint>>,
+        aiPlaces: Map<String, String> = emptyMap(),
+    ): List<RouteStop> {
         val located = events.asReversed().mapNotNull { e ->
-            val name = placeOf(e) ?: return@mapNotNull null
+            val name = placeOf(e, aiPlaces) ?: return@mapNotNull null
             val options = candidates[cleanLocationQuery(name)].orEmpty()
             if (options.isEmpty()) null else Triple(name, options, e)
         }

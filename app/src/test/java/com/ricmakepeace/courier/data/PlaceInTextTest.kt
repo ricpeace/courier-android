@@ -1,7 +1,9 @@
 package com.ricmakepeace.courier.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PlaceInTextTest {
@@ -83,5 +85,42 @@ class PlaceInTextTest {
         val stops = MapRoute.stops(events, mapOf("Romford" to listOf(romford), "Swindon Mail Centre" to listOf(swindon)))
         assertEquals(listOf("Swindon Mail Centre", "Romford"), stops.map { it.location })
         assertEquals(romford, stops.last().point)
+    }
+
+    @Test
+    fun worthAskingTheAiOnlyWithAPossibleName() {
+        assertTrue(PlaceInText.mightNameAPlace("Handed to our partner in Leipzig for onward delivery"))
+        assertTrue(PlaceInText.mightNameAPlace("Parcel with Arnhem team"))
+        assertTrue(PlaceInText.mightNameAPlace("SORTED AT GATESHEAD"))
+        // The first word is capitalised anyway; carrier names, dates and site words aren't names.
+        assertFalse(PlaceInText.mightNameAPlace("Out for delivery"))
+        assertFalse(PlaceInText.mightNameAPlace("Package arrived at an Amazon facility"))
+        assertFalse(PlaceInText.mightNameAPlace("Delivered on Sun 22 Nov"))
+        assertFalse(PlaceInText.mightNameAPlace("Collected from Post Office"))
+        assertFalse(PlaceInText.mightNameAPlace("Item received"))
+    }
+
+    @Test
+    fun mapUsesAiPlacesOnlyWhereNothingElseKnowsThePlace() {
+        val events = listOf(
+            DeliveryEvent("Out for delivery", "", null, null),
+            DeliveryEvent("Handed to our partner in Leipzig for onward delivery", "", null, null),
+            DeliveryEvent("Package in Romford delivery center", "", null, null),
+            DeliveryEvent("Parcel with Arnhem team", "", "Swindon Mail Centre", null),
+        )
+        // Only the Leipzig update: the others have a location, a place the rules find, or no name.
+        assertEquals(listOf("Handed to our partner in Leipzig for onward delivery"), MapRoute.textsWorthAsking(events))
+
+        val ai = mapOf(
+            "Handed to our partner in Leipzig for onward delivery" to "Leipzig, Germany",
+            "Parcel with Arnhem team" to "Arnhem, Netherlands", // never used: it has a location
+        )
+        assertEquals(listOf("Leipzig, Germany", "Romford", "Swindon Mail Centre"), MapRoute.locationsToLookUp(events, ai))
+        val stops = MapRoute.stops(
+            events,
+            mapOf("Leipzig, Germany" to listOf(GeoPoint(51.34, 12.37)), "Romford" to listOf(GeoPoint(51.58, 0.18)), "Swindon Mail Centre" to listOf(GeoPoint(51.56, -1.78))),
+            ai,
+        )
+        assertEquals(listOf("Swindon Mail Centre", "Romford", "Leipzig, Germany"), stops.map { it.location })
     }
 }
