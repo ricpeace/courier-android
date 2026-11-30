@@ -24,7 +24,7 @@ official API (Premium). Same account as Parcel on your Mac and iPhone, so everyt
   checks until they end); mute a delivery
 - Only out for delivery, delivered and problems reach a Wear OS watch
 - Android 16+: a Live Update (status-bar chip, lock screen card with a journey bar) while a parcel
-  is out for delivery
+  is out for delivery, with a "Track live" button that opens the carrier's own tracking page or app
 - Choose how often to check (15 min to daily at a set time), with an optional smart mode that
   switches to every 15 minutes while a delivery is out for delivery or due within 3 hours
 - A "Deliveries" home-screen widget (2×2 up to 4×4): the next delivery, or the next few with when

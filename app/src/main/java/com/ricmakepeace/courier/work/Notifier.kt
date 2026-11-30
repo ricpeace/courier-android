@@ -8,6 +8,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.text.format.DateFormat
@@ -24,11 +25,12 @@ import com.ricmakepeace.courier.data.Delivery
 import com.ricmakepeace.courier.data.DeliveryRepository
 import com.ricmakepeace.courier.data.DeliveryStatus
 import com.ricmakepeace.courier.data.NotificationRules
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import com.ricmakepeace.courier.data.TrackingLinks
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Posts delivery notifications:
@@ -200,6 +202,11 @@ object Notifier {
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setContentIntent(openIntent(context, d))
             .setDeleteIntent(actionIntent(context, NotificationActionReceiver.ACTION_LIVE_DISMISSED, d))
+            .apply {
+                // First, as the action people want on the day: the carrier's own page or app, where
+                // many show the driver's position, stops to go or a delivery window that Parcel doesn't.
+                trackingPageIntent(context, d)?.let { addAction(0, "Track live", it) }
+            }
             .addAction(0, "Stop live updates", actionIntent(context, NotificationActionReceiver.ACTION_STOP_LIVE, d))
             .addExtras(idExtras(d))
             .build()
@@ -272,6 +279,21 @@ object Notifier {
         }
         return PendingIntent.getActivity(
             context, d?.id?.hashCode() ?: 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+    }
+
+    /**
+     * Opens the carrier's tracking page for [d] (see [TrackingLinks]): the browser, or the carrier's
+     * own app if it handles the link. Null for a carrier without a known page.
+     */
+    private fun trackingPageIntent(context: Context, d: Delivery): PendingIntent? {
+        val url = TrackingLinks.url(d.carrierCode, d.trackingNumber) ?: return null
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            .addCategory(Intent.CATEGORY_BROWSABLE)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return PendingIntent.getActivity(
+            context, ("track" + d.id).hashCode(), intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
     }
 
