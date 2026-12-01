@@ -291,6 +291,7 @@ fun CourierApp(vm: MainViewModel) {
                         },
                         onRefreshSettingsChange = vm::setRefreshSettings,
                         aiEnabled = state.aiEnabled,
+                        aiSupported = state.aiSupported,
                         aiAvailable = state.aiAvailable,
                         aiChecking = state.aiChecking,
                         aiProblem = state.aiProblem,

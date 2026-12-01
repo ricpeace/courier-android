@@ -7,6 +7,13 @@
     <!-- Live Updates (Android 16+): the status-bar chip while a parcel is out for delivery. -->
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
 
+    <queries>
+        <!-- To tell whether this Android has Live Updates (Notifier.liveUpdatesSupported). -->
+        <intent>
+            <action android:name="android.settings.APP_NOTIFICATION_PROMOTION_SETTINGS" />
+        </intent>
+    </queries>
+
     <application
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"

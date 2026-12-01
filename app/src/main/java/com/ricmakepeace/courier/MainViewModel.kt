@@ -78,6 +78,8 @@ data class UiState(
     val addsLeftToday: Int = DeliveryRepository.ADD_LIMIT,
     /** The user's Settings switch for on-device AI (off by default). */
     val aiEnabled: Boolean = false,
+    /** Whether this device can run Gemini Nano at all; null until known. False greys out the switch. */
+    val aiSupported: Boolean? = null,
     /** Switched on, and AICore has confirmed Gemini Nano is ready. Only then is any AI-only UI shown. */
     val aiAvailable: Boolean = false,
     /** Switched on and still asking AICore. */
@@ -168,6 +170,7 @@ internal constructor(
         loadCarriers(force = false)
         syncBackgroundWork()
         checkAi()
+        checkAiSupport()
         watchAi()
         // The widget may be showing a picture from before an app update; and on Android 15+ the
         // widget picker gets its preview from the app, published once while the app is open.
@@ -244,6 +247,7 @@ internal constructor(
         // A check made while the app wasn't in front can't have got a yes: ask again now it is.
         val s = _state.value
         if (s.aiEnabled && !s.aiAvailable && !s.aiChecking && s.aiDownload == null) checkAi()
+        if (s.aiSupported == null) checkAiSupport()
     }
 
     /**
@@ -577,6 +581,17 @@ internal constructor(
             }
             failure?.let { _messages.send("Couldn't download Gemini Nano: $it") }
             checkAi(fresh = true)
+        }
+    }
+
+    private var supportJob: Job? = null
+
+    /** Asks AICore whether this device can run Gemini Nano at all (also while switched off), for Settings. */
+    private fun checkAiSupport() {
+        if (supportJob?.isActive == true) return
+        supportJob = viewModelScope.launch {
+            val supported = ai.deviceSupport()
+            _state.update { it.copy(aiSupported = supported) }
         }
     }
 

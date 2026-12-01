@@ -88,6 +88,35 @@ class OnDeviceAiTest {
         assertEquals(0, engine.statusCalls)
     }
 
+    // --- Device support (greys out the Settings switch) ---------------------------------------
+
+    @Test fun deviceSupportIsAskedEvenWhileSwitchedOff() = runBlocking {
+        assertEquals(true, ai(FakeEngine(), enabled = false).deviceSupport())
+        // Not downloaded yet still counts as supported: Settings offers the download.
+        assertEquals(true, ai(FakeEngine(status = { FeatureStatus.DOWNLOADABLE }), enabled = false).deviceSupport())
+        assertEquals(false, ai(FakeEngine(status = { FeatureStatus.UNAVAILABLE }), enabled = false).deviceSupport())
+    }
+
+    @Test fun deviceSupportIsNoOnlyForAFirmNo() = runBlocking {
+        fun failing(code: Int) = FakeEngine(status = { throw GenAiException(null, code) })
+        assertEquals(false, ai(failing(GenAiException.ErrorCode.NOT_SUPPORTED)).deviceSupport())
+        assertEquals(false, ai(failing(GenAiException.ErrorCode.AICORE_INCOMPATIBLE)).deviceSupport())
+        assertEquals(false, ai(FakeEngine(status = { throw NoClassDefFoundError("AICore") })).deviceSupport())
+        // Busy, other errors, a slow answer or the app not in front: unknown, so the switch stays usable.
+        assertNull(ai(FakeEngine(status = { throw AiNotNowException(GenAiException(null, GenAiException.ErrorCode.BUSY)) })).deviceSupport())
+        assertNull(ai(failing(GenAiException.ErrorCode.UNKNOWN)).deviceSupport())
+        assertNull(ai(FakeEngine(status = { awaitCancellation() })).deviceSupport())
+        val engine = FakeEngine(status = { FeatureStatus.UNAVAILABLE })
+        assertNull(ai(engine, inForeground = { false }).deviceSupport())
+        assertEquals(0, engine.statusCalls)
+    }
+
+    @Test fun deviceSupportDoesNotTripTheBreaker() = runBlocking {
+        val ai = ai(FakeEngine(status = { throw GenAiException(null, GenAiException.ErrorCode.UNKNOWN) }))
+        assertNull(ai.deviceSupport())
+        assertFalse(ai.isTripped)
+    }
+
     // --- Foreground only (AICore refuses apps in the background) ------------------------------
 
     @Test fun inTheBackgroundAiCoreIsNeverAskedAndNothingTrips() = runBlocking {

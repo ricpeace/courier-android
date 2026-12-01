@@ -61,7 +61,6 @@ import com.ricmakepeace.courier.data.NotificationSettings
 import com.ricmakepeace.courier.data.NotifyLevel
 import com.ricmakepeace.courier.data.RefreshInterval
 import com.ricmakepeace.courier.work.Notifier
-import android.annotation.SuppressLint
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
@@ -93,6 +92,8 @@ fun SettingsScreen(
     onToggleNotifications: (Boolean) -> Unit,
     onRefreshSettingsChange: (RefreshSettings) -> Unit,
     aiEnabled: Boolean,
+    /** Whether this device can run Gemini Nano at all; null while unknown (the switch stays usable). */
+    aiSupported: Boolean?,
     aiAvailable: Boolean,
     aiChecking: Boolean,
     aiProblem: String?,
@@ -182,14 +183,18 @@ fun SettingsScreen(
 
             SectionTitle("On-device AI (Experimental)")
             // Offered only when AICore says the model can be fetched; the app never downloads it unasked.
-            val showDownload = aiEnabled && !aiAvailable && (aiDownloadable || aiDownload != null)
+            // A device that can never run it gets a greyed-out switch that says so, not one that fails later.
+            val unsupported = aiSupported == false
+            val showDownload = !unsupported && aiEnabled && !aiAvailable && (aiDownloadable || aiDownload != null)
             SwitchListRow(
                 index = 0,
                 count = if (showDownload) 2 else 1,
-                headline = "Gemini Nano helpers",
-                supporting = "Reads dispatch emails, shortens long names and updates, places hard-to-find depots",
-                checked = aiEnabled,
+                headline = "Gemini Nano AI support",
+                supporting = if (unsupported) "Not supported on this device"
+                else "Reads dispatch emails, shortens long names and updates, places hard-to-find depots",
+                checked = aiEnabled && !unsupported,
                 onCheckedChange = onToggleAi,
+                enabled = !unsupported,
             )
             if (showDownload) {
                 if (aiDownload == null) {
@@ -200,13 +205,14 @@ fun SettingsScreen(
             }
             SectionFooter(
                 when {
-                    !aiEnabled -> "Uses Gemini Nano on this phone, if it has it. Nothing is sent anywhere. Off by default."
-                    aiChecking -> "Checking whether this phone has Gemini Nano…"
-                    aiAvailable -> "Ready. Runs on this phone only; nothing is sent anywhere. Answers may be wrong, so check them."
+                    unsupported -> "Gemini Nano AI runs only on some newer phones and tablets. Courier works fully without it."
+                    !aiEnabled -> "Uses Gemini Nano AI on this device, if it has it. Nothing is sent anywhere. Off by default."
+                    aiChecking -> "Checking whether this device has Gemini Nano…"
+                    aiAvailable -> "Ready. Runs on this device only; nothing is sent anywhere. Answers may be wrong, so check them."
                     aiDownload != null -> "Android downloads it in the background and keeps it for any app that uses it. You can leave this screen."
-                    aiDownloadable -> "Gemini Nano isn't on this phone yet. Download it once, ideally on Wi-Fi; Android keeps it " +
+                    aiDownloadable -> "Gemini Nano isn't on this device yet. Download it once, ideally on Wi-Fi; Android keeps it " +
                         "for any app that uses it. Until then Courier works as it does with this off."
-                    else -> "Gemini Nano isn't ready on this phone" + (aiProblem?.let { " ($it)" } ?: "") +
+                    else -> "Gemini Nano isn't ready on this device" + (aiProblem?.let { " ($it)" } ?: "") +
                         ", so Courier works as it does with this off. Switch it off and on to check again."
                 },
             )
@@ -409,27 +415,25 @@ private fun NotificationOptions(s: NotificationSettings, onChange: (Notification
         when (row) {
             "live" -> {
                 val allowed = Notifier.canShowLiveUpdates(context)
-                val fix = s.liveUpdates && !allowed
+                // Some Android 16.0 devices have no Live Updates at all: greyed out and saying so,
+                // rather than a switch that can never work.
+                val available = remember { Notifier.liveUpdatesSupported(context) }
+                val fix = available && s.liveUpdates && !allowed
                 // When Android has blocked it, the whole row opens the setting that allows it.
                 SwitchListRow(
                     index = i,
                     count = rows.size,
                     headline = "Live card on delivery day",
-                    supporting = if (fix) "Turned off in Android settings. Tap to allow."
-                    else "Status bar and lock screen while it's out for delivery",
-                    checked = s.liveUpdates,
+                    supporting = when {
+                        !available -> "Not available on this device's version of Android"
+                        fix -> "Turned off in Android settings. Tap to allow."
+                        else -> "Status bar and lock screen while it's out for delivery"
+                    },
+                    checked = s.liveUpdates && available,
                     onCheckedChange = { onChange(s.copy(liveUpdates = it)) },
+                    enabled = available,
                     onClick = if (fix) {
-                        {
-                            // Only reachable on API 36+: the "live" row is added when liveSupported.
-                            @SuppressLint("InlinedApi")
-                            val promotion = Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS)
-                                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                            val general = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                            runCatching { context.startActivity(promotion) }
-                                .onFailure { context.startActivity(general) }
-                        }
+                        { runCatching { context.startActivity(Notifier.liveUpdatesSettings(context)) } }
                     } else null,
                 )
             }

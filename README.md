@@ -34,8 +34,8 @@ official API (Premium). Same account as Parcel on your Mac and iPhone, so everyt
 - Optional on-device AI (Settings, off by default): on phones with Gemini Nano, it fills in the
   description and postcode from a shared dispatch email, shortens long delivery names and updates
   that would otherwise be cut off, writes the widget's one-line summary, and places depot names the
-  map can't find. It only runs while the app is open. Nothing leaves the phone, and on phones without
-  it the app behaves exactly the same
+  map can't find. It only runs while the app is open. Nothing leaves the device, and on devices without
+  it the switch is greyed out and the app behaves exactly the same
 
 Editing, renaming and deleting aren't in Parcel's API: use the Mac app or web.parcelapp.net.
 

@@ -6,6 +6,9 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.work.testing.WorkManagerTestInitHelper
+import com.google.mlkit.genai.common.FeatureStatus
+import com.ricmakepeace.courier.data.AiDownload
+import com.ricmakepeace.courier.data.AiEngine
 import com.ricmakepeace.courier.data.ApiException
 import com.ricmakepeace.courier.data.DeliveryRepository
 import com.ricmakepeace.courier.data.FakeSharedPreferences
@@ -21,6 +24,8 @@ import com.ricmakepeace.courier.data.parseDeliveries
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -62,8 +67,8 @@ class MainViewModelTest {
     private lateinit var app: Application
     private lateinit var repo: DeliveryRepository
 
-    /** Counts attempts to start ML Kit; every test expects none. */
-    private val aiEngines = AtomicInteger()
+    /** Counts requests to the on-device AI; every test expects none. */
+    private val aiRuns = AtomicInteger()
     private lateinit var ai: OnDeviceAi
     private val store = ViewModelStore()
 
@@ -74,7 +79,14 @@ class MainViewModelTest {
         repo = DeliveryRepository(FakeSharedPreferences(), tmp.newFolder(), client) { now }
         ai = OnDeviceAi(
             enabled = { repo.onDeviceAiEnabled },
-            engineFactory = { aiEngines.incrementAndGet(); error("Tests never start ML Kit") },
+            // Only the device-support question reaches it (allowed while off): this "device" has no Gemini Nano.
+            engineFactory = {
+                object : AiEngine {
+                    override suspend fun checkStatus() = FeatureStatus.UNAVAILABLE
+                    override suspend fun generate(prompt: String): String? { aiRuns.incrementAndGet(); error("Tests never run the AI") }
+                    override fun download(): Flow<AiDownload> { aiRuns.incrementAndGet(); return emptyFlow() }
+                }
+            },
             inForeground = { true },
             awaitForeground = { true },
         )
@@ -83,7 +95,7 @@ class MainViewModelTest {
     @After fun tearDown() {
         store.clear() // cancels viewModelScope
         Dispatchers.resetMain()
-        assertEquals("the on-device AI was never started", 0, aiEngines.get())
+        assertEquals("the on-device AI was never asked anything", 0, aiRuns.get())
     }
 
     /** A view model on [repo], once it has read the saved list and the carriers. */
@@ -372,6 +384,13 @@ class MainViewModelTest {
             vm.enhanceFromText("Your order has shipped with Royal Mail. Tracking number AB123456789GB."),
         )
         assertNull(vm.aiSuggestion.value)
+    }
+
+    @Test fun aDeviceWithoutGeminiNanoIsFoundOutWhileTheAiIsOff() {
+        val vm = viewModel()
+        assertFalse(repo.onDeviceAiEnabled)
+        assertEquals(false, vm.awaitState { it.aiSupported != null }.aiSupported)
+        assertFalse(vm.state.value.aiEnabled)
     }
 
     // Share, add and open requests

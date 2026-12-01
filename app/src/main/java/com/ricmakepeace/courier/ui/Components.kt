@@ -404,10 +404,13 @@ fun ListRow(
 ) {
     val shapes = segmentShapes(index, count)
     val colors = segmentColors(contentColor = headlineColor)
-    val content: @Composable () -> Unit = { Text(headline) }
-    val supportingContent: (@Composable () -> Unit)? = supporting?.let { { Text(it) } }
     val outer = modifier.segment(index, count)
     if (onClick == null) {
+        // A row that can't be tapped has no enabled state of its own: a disabled one (e.g. its
+        // switch can't be used) dims its text as Material's disabled content does, onSurface at 38%.
+        val dimmed = if (enabled) Color.Unspecified else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+        val content: @Composable () -> Unit = { Text(headline, color = dimmed) }
+        val supportingContent: (@Composable () -> Unit)? = supporting?.let { { Text(it, color = dimmed) } }
         SegmentedListItem(
             shapes = shapes,
             modifier = outer,
@@ -419,6 +422,8 @@ fun ListRow(
         )
         return
     }
+    val content: @Composable () -> Unit = { Text(headline) }
+    val supportingContent: (@Composable () -> Unit)? = supporting?.let { { Text(it) } }
     val interaction = remember { MutableInteractionSource() }
     val focusable = outer.focusOutline(interaction, MaterialTheme.colorScheme.primary, shapes.shape)
     if (selected != null) {
@@ -486,6 +491,7 @@ fun SwitchListRow(
         modifier = modifier,
         index = index,
         count = count,
+        enabled = enabled,
     )
 }
 

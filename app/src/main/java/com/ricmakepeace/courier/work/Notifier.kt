@@ -1,6 +1,7 @@
 package com.ricmakepeace.courier.work
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -10,6 +11,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.text.format.DateFormat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -65,6 +67,20 @@ object Notifier {
     /** Live Updates exist from Android 16, and the user can switch them off for the app. */
     fun canShowLiveUpdates(context: Context): Boolean =
         Build.VERSION.SDK_INT >= 36 && NotificationManagerCompat.from(context).canPostPromotedNotifications()
+
+    /**
+     * This device has Live Updates at all. Some Android 16.0 devices (e.g. a Lenovo tablet) have the
+     * API but no Live Updates in the system: the app may not post them and there's no setting to
+     * allow it. So: allowed now, or Android has the page where the user can allow them.
+     */
+    fun liveUpdatesSupported(context: Context): Boolean =
+        canShowLiveUpdates(context) ||
+            (Build.VERSION.SDK_INT >= 36 && liveUpdatesSettings(context).resolveActivity(context.packageManager) != null)
+
+    /** Android's page for allowing this app's Live Updates (API 36+; see [liveUpdatesSupported]). */
+    @SuppressLint("InlinedApi")
+    fun liveUpdatesSettings(context: Context): Intent =
+        Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
 
     private fun ensureChannels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)

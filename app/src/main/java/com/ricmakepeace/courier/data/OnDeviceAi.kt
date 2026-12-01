@@ -75,6 +75,12 @@ private val NOT_NOW_CODES = setOf(
     GenAiException.ErrorCode.PER_APP_BATTERY_USE_QUOTA_EXCEEDED,
 )
 
+/** AICore's "never on this device" answers, for [OnDeviceAi.deviceSupport]. */
+private val UNSUPPORTED_CODES = setOf(
+    GenAiException.ErrorCode.NOT_SUPPORTED,
+    GenAiException.ErrorCode.AICORE_INCOMPATIBLE,
+)
+
 /** ML Kit's "not now" error in [e] or its causes, if that's what [e] is; null for a real failure. */
 internal fun notNowCause(e: Throwable): GenAiException? =
     generateSequence(e) { it.cause }.take(5).filterIsInstance<GenAiException>().firstOrNull()?.takeIf { it.errorCode in NOT_NOW_CODES }
@@ -310,6 +316,36 @@ class OnDeviceAi internal constructor(
         generateLock.withLock { failures = 0 }
     }
 
+    /**
+     * Whether this device can run Gemini Nano at all, so Settings can grey the switch out. Asked
+     * even while the AI is switched off: it asks Android's AICore about the device and sends
+     * nothing about deliveries. False only for a firm no: AICore says UNAVAILABLE or not supported,
+     * or isn't there. Null when it couldn't tell (slow, busy, app not in front), so the switch stays
+     * usable. "Not downloaded yet" counts as supported.
+     */
+    suspend fun deviceSupport(): Boolean? {
+        if (!awaitForeground()) return null
+        val work = scope.async { engineOrNull()?.checkStatus() }
+        return try {
+            when (withTimeoutOrNull(statusTimeoutMs) { work.await() }) {
+                null -> null
+                FeatureStatus.UNAVAILABLE -> false
+                else -> true
+            }
+        } catch (e: CancellationException) {
+            currentCoroutineContext().ensureActive()
+            null
+        } catch (e: LinkageError) {
+            false // the AICore classes aren't on this device
+        } catch (t: Throwable) {
+            val code = generateSequence(t) { it.cause }.take(5).filterIsInstance<GenAiException>().firstOrNull()?.errorCode
+            log("Gemini Nano support check: ${code ?: t}", t)
+            if (code in UNSUPPORTED_CODES) false else null
+        } finally {
+            work.cancel()
+        }
+    }
+
     /** True only when the user turned it on, the app is in front, and AICore says Gemini Nano is ready. */
     suspend fun isAvailable(): Boolean = availability() == AiAvailability.READY
 
@@ -338,9 +374,9 @@ class OnDeviceAi internal constructor(
         lastStatus = status
         problem = when (status) {
             FeatureStatus.AVAILABLE -> null
-            FeatureStatus.DOWNLOADABLE -> "the Gemini Nano model isn't downloaded on this phone yet"
+            FeatureStatus.DOWNLOADABLE -> "the Gemini Nano model isn't downloaded on this device yet"
             FeatureStatus.DOWNLOADING -> "the Gemini Nano model is still downloading"
-            FeatureStatus.UNAVAILABLE -> "AICore says Gemini Nano isn't available to apps on this phone"
+            FeatureStatus.UNAVAILABLE -> "AICore says Gemini Nano isn't available to apps on this device"
             null -> failure ?: "AICore gave no answer"
             else -> "AICore gave an unexpected answer ($status)"
         }
