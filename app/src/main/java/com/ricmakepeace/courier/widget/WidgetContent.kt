@@ -97,7 +97,7 @@ private val DeliveryStatus.iconRes: Int
     get() = when (this) {
         DeliveryStatus.DELIVERED -> R.drawable.widget_ic_check
         DeliveryStatus.IN_TRANSIT -> R.drawable.widget_ic_local_shipping
-        DeliveryStatus.OUT_FOR_DELIVERY -> R.drawable.widget_ic_delivery_dining
+        DeliveryStatus.OUT_FOR_DELIVERY -> R.drawable.widget_ic_trolley
         DeliveryStatus.READY_FOR_PICKUP -> R.drawable.widget_ic_storefront
         DeliveryStatus.INFO_RECEIVED -> R.drawable.widget_ic_inventory_2
         DeliveryStatus.FAILED_ATTEMPT -> R.drawable.widget_ic_error_outline

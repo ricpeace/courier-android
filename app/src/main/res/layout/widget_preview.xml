@@ -33,7 +33,7 @@
                 android:layout_height="18dp"
                 android:layout_gravity="center"
                 android:contentDescription="@null"
-                android:src="@drawable/widget_preview_ic_delivery_dining" />
+                android:src="@drawable/widget_preview_ic_trolley" />
         </FrameLayout>
 
         <LinearLayout

@@ -3,7 +3,6 @@ package com.ricmakepeace.courier.data
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.DeliveryDining
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.HourglassEmpty
 import androidx.compose.material.icons.rounded.Inventory2
@@ -20,7 +19,7 @@ val DeliveryStatus.icon: ImageVector
     get() = when (this) {
         DeliveryStatus.DELIVERED -> Icons.Rounded.Check
         DeliveryStatus.IN_TRANSIT -> Icons.Rounded.LocalShipping
-        DeliveryStatus.OUT_FOR_DELIVERY -> Icons.Rounded.DeliveryDining
+        DeliveryStatus.OUT_FOR_DELIVERY -> TrolleyIcon
         DeliveryStatus.READY_FOR_PICKUP -> Icons.Rounded.Storefront
         DeliveryStatus.INFO_RECEIVED -> Icons.Rounded.Inventory2
         DeliveryStatus.FAILED_ATTEMPT -> Icons.Rounded.ErrorOutline
