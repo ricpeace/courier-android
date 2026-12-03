@@ -79,7 +79,7 @@ object NotificationRules {
     private const val SHORT_OF_END = 6
 
     /**
-     * Out for delivery with a time for today: the last third of the bar runs from the first scan
+     * Out for delivery with a time for today ([timeToday]): the last third of the bar runs from the first scan
      * today (or [RefreshPlanner.LEAD_HOURS] before the time, if there's none) to the end of the
      * window, so the van creeps towards the end as the time nears. A dot marks where the window
      * opens. Otherwise the van sits at its usual place for the status ([journeyProgress]).
@@ -88,8 +88,9 @@ object NotificationRules {
         val usual = LiveBar(journeyProgress(d.status), null)
         if (d.status != DeliveryStatus.OUT_FOR_DELIVERY) return usual
         val today = now.toLocalDate()
-        val opens = d.expectedStart?.takeIf { it.hasTime && it.dateTime.toLocalDate() == today }?.dateTime ?: return usual
-        val closes = d.expectedEnd?.takeIf { it.hasTime && it.dateTime.toLocalDate() == today && it.dateTime > opens }?.dateTime ?: opens
+        val time = timeToday(d, today) ?: return usual
+        val opens = time.start
+        val closes = time.end ?: opens
         val firstScanToday = d.events.mapNotNull { DateParse.parse(it.date) }
             .filter { it.hasTime && it.dateTime.toLocalDate() == today }
             .minOfOrNull { it.dateTime }
@@ -131,13 +132,32 @@ object NotificationRules {
         if (is24Hour) t.format(DateTimeFormatter.ofPattern("HH:mm"))
         else t.format(DateTimeFormatter.ofPattern("h:mma", Locale.UK)).lowercase().replace(":00", "")
 
-    /** "2–4pm", "14:00–16:00" or "2pm" when Parcel has a time for today; null otherwise. */
+    /** When it's due today: a time, maybe a window, and the update it was read from (null: Parcel's own). */
+    data class TimeToday(val start: LocalDateTime, val end: LocalDateTime?, val fromUpdate: String?)
+
+    /**
+     * Parcel's own time for today; failing that, a window in today's update wording, newest first
+     * ("Your parcel will be with you today between 11:23 and 12:23"). Null when neither has one.
+     */
+    fun timeToday(d: Delivery, today: LocalDate): TimeToday? {
+        d.expectedStart?.takeIf { it.hasTime && it.dateTime.toLocalDate() == today }?.let { start ->
+            val end = d.expectedEnd?.takeIf { it.hasTime && it.dateTime.toLocalDate() == today && it.dateTime > start.dateTime }
+            return TimeToday(start.dateTime, end?.dateTime, null)
+        }
+        for (e in d.events) {
+            if (DateParse.parse(e.date)?.dateTime?.toLocalDate() != today) continue
+            val w = TimeInText.find(e.text, today.dayOfWeek) ?: continue
+            return TimeToday(today.atTime(w.start), w.end?.let(today::atTime), e.text)
+        }
+        return null
+    }
+
+    /** "2–4pm", "14:00–16:00" or "2pm" when there's a time for today ([timeToday]); null otherwise. */
     fun timeWindowToday(d: Delivery, today: LocalDate, is24Hour: Boolean): String? {
-        val start = d.expectedStart?.takeIf { it.hasTime && it.dateTime.toLocalDate() == today } ?: return null
-        val end = d.expectedEnd?.takeIf { it.hasTime && it.dateTime.toLocalDate() == today && it.dateTime > start.dateTime }
-        val from = clock(start.dateTime, is24Hour)
-        if (end == null) return from
-        val to = clock(end.dateTime, is24Hour)
+        val time = timeToday(d, today) ?: return null
+        val from = clock(time.start, is24Hour)
+        val end = time.end ?: return from
+        val to = clock(end, is24Hour)
         // "2pm–4pm" reads better as "2–4pm".
         val suffix = listOf("am", "pm").firstOrNull { from.endsWith(it) && to.endsWith(it) }
         return if (suffix != null) "${from.removeSuffix(suffix)}–$to" else "$from–$to"
@@ -165,8 +185,7 @@ object NotificationRules {
         val window = timeWindowToday(d, today, is24Hour) ?: return "Today"
         if (window.length <= 7) return window
         // Too long for the chip ("10:30–11:30am"): show just the start ("10:30am").
-        // A window means expectedStart is set; the fallback only keeps the compiler happy.
-        val start = d.expectedStart?.dateTime ?: return window
+        val start = timeToday(d, today)?.start ?: return window
         return clock(start, is24Hour)
     }
 }

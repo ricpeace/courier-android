@@ -191,7 +191,9 @@ object Notifier {
     private fun postLive(context: Context, d: Delivery, carrierName: String?, now: LocalDateTime) {
         val is24 = DateFormat.is24HourFormat(context)
         val today = LocalDate.now()
+        // No "Expected 11:23–12:23" in front of the update that says just that.
         val window = NotificationRules.timeWindowToday(d, today, is24)
+            ?.takeIf { NotificationRules.timeToday(d, today)?.fromUpdate != d.latestEvent?.text }
         val text = listOfNotNull(
             window?.let { "Expected $it" },
             d.latestEvent?.text?.takeIf { it.isNotBlank() && it != d.status.label },

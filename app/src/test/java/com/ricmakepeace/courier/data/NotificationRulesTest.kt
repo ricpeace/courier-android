@@ -193,4 +193,35 @@ class NotificationRulesTest {
         )
         assertEquals(267, NotificationRules.liveBar(d, at("11:50")).progress)
     }
+    @Test
+    fun aWindowInTodaysUpdateCountsWhenParcelHasNoTime() {
+        val nike = Delivery(
+            "dpduk", "Nike running shoes", DeliveryStatus.OUT_FOR_DELIVERY, "1",
+            listOf(
+                DeliveryEvent("Your parcel will be with you today between 11:23 and 12:23", "2026-11-10 07:40:00", null, null),
+                DeliveryEvent("Your parcel is at our Hinckley hub", "2026-11-09 22:10:00", null, null),
+            ),
+            null, "2026-11-10", null, null, null,
+        )
+        assertEquals("11:23", NotificationRules.chipText(nike, today, is24Hour = true))
+        assertEquals("11:23am", NotificationRules.chipText(nike, today, is24Hour = false))
+        assertEquals("Out for delivery · 11:23–12:23", NotificationRules.headline(nike, today, is24Hour = true))
+        val time = NotificationRules.timeToday(nike, today)
+        assertEquals("Your parcel will be with you today between 11:23 and 12:23", time?.fromUpdate)
+        // The bar moves too: 07:40 (first scan today) to 12:23.
+        assertEquals(279, NotificationRules.liveBar(nike, at("11:23")).windowOpens)
+        // Yesterday's update about a window isn't today's.
+        assertEquals("Today", NotificationRules.chipText(nike, today.plusDays(1), is24Hour = true))
+    }
+
+    @Test
+    fun parcelsOwnTimeWinsOverTheWording() {
+        val d = Delivery(
+            "dpduk", "Shoes", DeliveryStatus.OUT_FOR_DELIVERY, "1",
+            listOf(DeliveryEvent("Due between 11:23 and 12:23", "2026-11-10 07:40:00", null, null)),
+            null, "2026-11-10 14:00:00", "2026-11-10 15:00:00", null, null,
+        )
+        assertEquals("14:00", NotificationRules.chipText(d, today, is24Hour = true))
+        assertNull(NotificationRules.timeToday(d, today)?.fromUpdate)
+    }
 }
