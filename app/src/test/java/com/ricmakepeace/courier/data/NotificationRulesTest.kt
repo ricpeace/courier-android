@@ -6,6 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
 
 class NotificationRulesTest {
@@ -138,5 +139,58 @@ class NotificationRulesTest {
     fun quietHoursOffNeverMoveChecks() {
         val t = java.time.LocalDateTime.parse("2026-11-11T03:30")
         assertEquals(t, NotificationRules.outsideQuietHours(t, overnight.copy(quietHours = false)))
+    }
+    // --- Live card bar ------------------------------------------------------------------------
+
+    private fun at(time: String) = LocalDateTime.parse("2026-11-10T$time")
+
+    @Test
+    fun liveBarCreepsFromTheFirstScanTowardsTheEndOfTheWindow() {
+        // First scan 08:00, window 11:00-12:00: the round's third of the bar spans 08:00-12:00.
+        val d = d(DeliveryStatus.OUT_FOR_DELIVERY, expected = "2026-11-10 11:00:00", expectedEnd = "2026-11-10 12:00:00")
+        assertEquals(200, NotificationRules.liveBar(d, at("08:00")).progress)
+        assertEquals(250, NotificationRules.liveBar(d, at("10:00")).progress)
+        assertEquals(275, NotificationRules.liveBar(d, at("11:00")).windowOpens)
+        assertEquals(288, NotificationRules.liveBar(d, at("11:30")).progress)
+        // Late: it waits just short of the end, which only "delivered" fills.
+        assertEquals(294, NotificationRules.liveBar(d, at("12:00")).progress)
+        assertEquals(294, NotificationRules.liveBar(d, at("15:00")).progress)
+    }
+
+    @Test
+    fun liveBarWithOneTimeHasNoWindowDot() {
+        val d = d(DeliveryStatus.OUT_FOR_DELIVERY, expected = "2026-11-10 10:00:00")
+        val bar = NotificationRules.liveBar(d, at("09:00"))
+        assertNull(bar.windowOpens)
+        assertEquals(250, bar.progress) // 08:00 to 10:00, halfway
+    }
+
+    @Test
+    fun liveBarWithoutAScanTodayStartsThreeHoursBefore() {
+        val d = d(DeliveryStatus.OUT_FOR_DELIVERY, event = null, expected = "2026-11-10 14:00:00")
+        assertEquals(200, NotificationRules.liveBar(d, at("09:00")).progress) // before 11:00: the start of the round
+        assertEquals(250, NotificationRules.liveBar(d, at("12:30")).progress)
+    }
+
+    @Test
+    fun liveBarWithoutATimeTodayStaysPut() {
+        val usual = NotificationRules.LiveBar(NotificationRules.journeyProgress(DeliveryStatus.OUT_FOR_DELIVERY), null)
+        assertEquals(usual, NotificationRules.liveBar(d(DeliveryStatus.OUT_FOR_DELIVERY), at("10:00")))
+        assertEquals(usual, NotificationRules.liveBar(d(DeliveryStatus.OUT_FOR_DELIVERY, expected = "2026-11-10"), at("10:00")))
+        assertEquals(usual, NotificationRules.liveBar(d(DeliveryStatus.OUT_FOR_DELIVERY, expected = "2026-11-11 10:00:00"), at("10:00")))
+        // Only out for delivery moves.
+        val transit = d(DeliveryStatus.IN_TRANSIT, expected = "2026-11-10 11:00:00")
+        assertEquals(NotificationRules.journeyProgress(DeliveryStatus.IN_TRANSIT), NotificationRules.liveBar(transit, at("10:00")).progress)
+    }
+
+    @Test
+    fun liveBarKeepsHalfAnHourWhenTheScanComesLate() {
+        // Out for delivery scanned at 11:50 for a 12:00 time: the bar spans 11:30-12:00, not 10 minutes.
+        val d = Delivery(
+            "rm", "Shoes", DeliveryStatus.OUT_FOR_DELIVERY, "1",
+            listOf(DeliveryEvent("Out for delivery", "2026-11-10 11:50:00", null, null)),
+            null, "2026-11-10 12:00:00", null, null, null,
+        )
+        assertEquals(267, NotificationRules.liveBar(d, at("11:50")).progress)
     }
 }

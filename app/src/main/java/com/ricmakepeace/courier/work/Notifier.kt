@@ -29,6 +29,7 @@ import com.ricmakepeace.courier.data.DeliveryStatus
 import com.ricmakepeace.courier.data.NotificationRules
 import com.ricmakepeace.courier.data.TrackingLinks
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
@@ -142,7 +143,11 @@ object Notifier {
             .forEach { nm.cancel(TAG_LIVE, it.id) }
 
         val carriers = if (wanted.isEmpty()) emptyMap() else repo.cachedCarrierNames()
-        wanted.forEach { postLive(context, it, carriers[it.carrierCode]) }
+        val now = LocalDateTime.now()
+        wanted.forEach { postLive(context, it, carriers[it.carrierCode], now) }
+        // Move the van along between checks while a card's bar is still creeping towards its time.
+        val soon = now.plusMinutes(LiveCardTickReceiver.TICK_MINUTES)
+        LiveCardTickReceiver.plan(context, due = wanted.any { NotificationRules.liveBar(it, now) != NotificationRules.liveBar(it, soon) })
         return wantedIds
     }
 
@@ -183,7 +188,7 @@ object Notifier {
         NotificationManagerCompat.from(context).safeNotify(context, d.id.hashCode(), TAG_ALERT, builder.build())
     }
 
-    private fun postLive(context: Context, d: Delivery, carrierName: String?) {
+    private fun postLive(context: Context, d: Delivery, carrierName: String?, now: LocalDateTime) {
         val is24 = DateFormat.is24HourFormat(context)
         val today = LocalDate.now()
         val window = NotificationRules.timeWindowToday(d, today, is24)
@@ -193,13 +198,17 @@ object Notifier {
         ).joinToString(" · ").ifBlank { d.status.label }
 
         val faded = (d.status.colorArgb and 0x00FFFFFF) or 0x66000000
+        // With a time today the van creeps towards the end as it nears, past a dot where the window opens.
+        val bar = NotificationRules.liveBar(d, now)
+        val points = NotificationRules.JOURNEY_POINTS.map { NotificationCompat.ProgressStyle.Point(it).setColor(faded) } +
+            listOfNotNull(bar.windowOpens?.let { NotificationCompat.ProgressStyle.Point(it).setColor(d.status.colorArgb) })
         val style = NotificationCompat.ProgressStyle()
             .setStyledByProgress(true)
             .setProgressSegments(
                 List(3) { NotificationCompat.ProgressStyle.Segment(NotificationRules.JOURNEY_MAX / 3).setColor(BRAND) },
             )
-            .setProgressPoints(NotificationRules.JOURNEY_POINTS.map { NotificationCompat.ProgressStyle.Point(it).setColor(faded) })
-            .setProgress(NotificationRules.journeyProgress(d.status))
+            .setProgressPoints(points)
+            .setProgress(bar.progress)
             .setProgressTrackerIcon(StatusIcons.tracker(BRAND))
 
         val notification = NotificationCompat.Builder(context, CH_LIVE)

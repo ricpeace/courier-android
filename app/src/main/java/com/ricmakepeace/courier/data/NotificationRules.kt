@@ -1,5 +1,6 @@
 package com.ricmakepeace.courier.data
 
+import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -67,6 +68,41 @@ object NotificationRules {
      * general parcel tracking, so only a parcel that is actually out for delivery gets one.
      */
     fun wantsLiveUpdate(d: Delivery): Boolean = d.status == DeliveryStatus.OUT_FOR_DELIVERY
+
+    /** Where the van sits on the live card's bar, and where the delivery window opens on it (if shown). */
+    data class LiveBar(val progress: Int, val windowOpens: Int?)
+
+    /** The last third of the bar: out for delivery. */
+    private const val ROUND_START = 200
+
+    /** Only "delivered" fills the bar, so the van stops this far short of the end. */
+    private const val SHORT_OF_END = 6
+
+    /**
+     * Out for delivery with a time for today: the last third of the bar runs from the first scan
+     * today (or [RefreshPlanner.LEAD_HOURS] before the time, if there's none) to the end of the
+     * window, so the van creeps towards the end as the time nears. A dot marks where the window
+     * opens. Otherwise the van sits at its usual place for the status ([journeyProgress]).
+     */
+    fun liveBar(d: Delivery, now: LocalDateTime): LiveBar {
+        val usual = LiveBar(journeyProgress(d.status), null)
+        if (d.status != DeliveryStatus.OUT_FOR_DELIVERY) return usual
+        val today = now.toLocalDate()
+        val opens = d.expectedStart?.takeIf { it.hasTime && it.dateTime.toLocalDate() == today }?.dateTime ?: return usual
+        val closes = d.expectedEnd?.takeIf { it.hasTime && it.dateTime.toLocalDate() == today && it.dateTime > opens }?.dateTime ?: opens
+        val firstScanToday = d.events.mapNotNull { DateParse.parse(it.date) }
+            .filter { it.hasTime && it.dateTime.toLocalDate() == today }
+            .minOfOrNull { it.dateTime }
+        // At least half an hour of bar, even when the first scan came just before the time.
+        val start = minOf(firstScanToday ?: opens.minusHours(RefreshPlanner.LEAD_HOURS), closes.minusMinutes(30))
+        val span = Duration.between(start, closes).toMinutes().toDouble()
+        fun at(t: LocalDateTime): Int =
+            ROUND_START + Math.round((JOURNEY_MAX - ROUND_START) * Duration.between(start, t).toMinutes() / span).toInt()
+        val progress = at(now).coerceIn(ROUND_START, JOURNEY_MAX - SHORT_OF_END)
+        // The window's opening, when it's a window and falls clear of the bar's other marks.
+        val dot = if (closes > opens) at(opens).takeIf { it in (ROUND_START + 5)..(JOURNEY_MAX - 5) } else null
+        return LiveBar(progress, dot)
+    }
 
     fun journeyProgress(status: DeliveryStatus): Int = when (status) {
         DeliveryStatus.INFO_RECEIVED, DeliveryStatus.NOT_FOUND -> 40

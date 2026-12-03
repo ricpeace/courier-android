@@ -52,6 +52,11 @@
             android:name=".work.NotificationActionReceiver"
             android:exported="false" />
 
+        <!-- Moves the live card's van along between checks (work/LiveCardTickReceiver). -->
+        <receiver
+            android:name=".work.LiveCardTickReceiver"
+            android:exported="false" />
+
         <!-- The "Deliveries" home-screen widget (widget/). -->
         <receiver
             android:name=".widget.CourierWidgetReceiver"
