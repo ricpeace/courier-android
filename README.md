@@ -24,6 +24,12 @@ official API (Premium). Same account as Parcel on your Mac and iPhone, so everyt
   checks until they end); mute a delivery
 - A silent notification when Parcel moves a delivery's expected day ("Now expected Thu 10 Dec"), unless
   you've chosen key moments only
+- A morning summary (Settings, on by default): one silent notification listing the parcels due that
+  day, at 07:00 or when quiet hours end. It uses the normal background check, so no extra Parcel reads
+- If Parcel stops accepting the API key, Courier says so once (a notification and the widget) and
+  stops background checks until a refresh in the app works again
+- Scan times show the carrier's time zone ("09:58 GMT") when it's known and isn't the phone's own,
+  for example while travelling
 - Only out for delivery, delivered and problems reach a Wear OS watch
 - Android 16+: a Live Update (status-bar chip, lock screen card with a journey bar) while a parcel
   is out for delivery, with a "Track live" button that opens the carrier's own tracking page or app.
