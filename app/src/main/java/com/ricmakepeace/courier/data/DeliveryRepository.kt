@@ -74,11 +74,12 @@ class DeliveryRepository internal constructor(
     val rateLimitedUntil: Long get() = prefs.getLong(KEY_RATE_LIMITED_UNTIL, 0)
 
     /**
-     * Parcel refused the API key (revoked, or Premium lapsed). While set, background checks stay
+     * Parcel refused the API key (revoked, or Premium lapsed) [REJECTIONS_TO_BELIEVE] times running:
+     * one refusal on its own could be a hiccup at Parcel's end. While set, background checks stay
      * off: they would only fail again, and each failed call still counts against the hourly limit.
      * Cleared by a successful refresh, a different key or signing out; opening the app still tries.
      */
-    val keyRejected: Boolean get() = prefs.getBoolean(KEY_KEY_REJECTED, false)
+    val keyRejected: Boolean get() = prefs.getInt(KEY_KEY_REJECTIONS, 0) >= REJECTIONS_TO_BELIEVE
 
     var refreshSettings: RefreshSettings
         get() = RefreshSettings(
@@ -213,7 +214,7 @@ class DeliveryRepository internal constructor(
                     client.fetchDeliveriesJson(key)
                 } catch (e: ApiException) {
                     if (e.rateLimited) prefs.edit { putLong(KEY_RATE_LIMITED_UNTIL, clock.nowMillis() + RATE_LIMIT_COOLDOWN) }
-                    if (e.keyRejected) prefs.edit { putBoolean(KEY_KEY_REJECTED, true) }
+                    if (e.keyRejected) prefs.edit { putInt(KEY_KEY_REJECTIONS, prefs.getInt(KEY_KEY_REJECTIONS, 0) + 1) }
                     throw e
                 }
                 val current = parseDeliveries(json)
@@ -221,7 +222,7 @@ class DeliveryRepository internal constructor(
                 // A failed write could leave anything in the file, so the next read goes back to it.
                 setSaved(if (written.isSuccess) Saved(current) else null)
                 written.getOrThrow()
-                prefs.edit { putLong(KEY_LAST_UPDATED, clock.nowMillis()); remove(KEY_KEY_REJECTED) }
+                prefs.edit { putLong(KEY_LAST_UPDATED, clock.nowMillis()); remove(KEY_KEY_REJECTIONS) }
                 // Forget mutes and dismissed live cards for parcels that have left Parcel's list.
                 pruneNotificationState(current.mapTo(HashSet()) { it.id })
                 RefreshResult(previous, current)
@@ -248,7 +249,7 @@ class DeliveryRepository internal constructor(
         // Read again next time rather than assume the delete worked.
         setSaved(null)
         // A different key has its own budget and standing, so the old one's cooldown and rejection don't apply.
-        prefs.edit { remove(KEY_LAST_UPDATED); remove(KEY_LAST_ATTEMPT); remove(KEY_RATE_LIMITED_UNTIL); remove(KEY_KEY_REJECTED) }
+        prefs.edit { remove(KEY_LAST_UPDATED); remove(KEY_LAST_ATTEMPT); remove(KEY_RATE_LIMITED_UNTIL); remove(KEY_KEY_REJECTIONS) }
     }
 
     /** Serialised with [refresh], [replaceApiKey] and [signOut], so the quota check and its record can't interleave. */
@@ -315,7 +316,10 @@ class DeliveryRepository internal constructor(
         private const val KEY_LAST_UPDATED = "last_updated"
         private const val KEY_LAST_ATTEMPT = "last_attempt"
         private const val KEY_RATE_LIMITED_UNTIL = "rate_limited_until"
-        private const val KEY_KEY_REJECTED = "key_rejected"
+        private const val KEY_KEY_REJECTIONS = "key_rejections"
+
+        /** Refusals in a row before the key counts as rejected. */
+        const val REJECTIONS_TO_BELIEVE = 2
         private const val KEY_READS = "read_times"
         private const val KEY_ADDS = "add_times"
         private const val KEY_INTERVAL = "refresh_interval"

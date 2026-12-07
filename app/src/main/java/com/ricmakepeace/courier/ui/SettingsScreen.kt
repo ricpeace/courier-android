@@ -79,6 +79,8 @@ import java.time.format.FormatStyle
 @Composable
 fun SettingsScreen(
     hasKey: Boolean,
+    /** Parcel has refused the saved key: the account card says so, and that checks have stopped. */
+    keyRejected: Boolean,
     notificationsEnabled: Boolean,
     /** A Courier widget is on a home screen: checks run for it even with notifications off. */
     widgetPlaced: Boolean,
@@ -135,8 +137,18 @@ fun SettingsScreen(
         ) {
             SectionTitle("Parcel account")
             TonalCard {
+                if (hasKey && keyRejected) {
+                    Text(
+                        "Parcel rejected this API key, so background checks have stopped.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                }
                 Text(
-                    if (hasKey) "Connected. Paste a new key below to replace it."
+                    if (hasKey && keyRejected) "Check your Parcel Premium subscription, or create a new key at " +
+                        "web.parcelapp.net → API and paste it below."
+                    else if (hasKey) "Connected. Paste a new key below to replace it."
                     else "Courier needs a Parcel Premium subscription. If you have one, get your API key at " +
                         "web.parcelapp.net → API → Create a Key and paste it here.",
                     style = MaterialTheme.typography.bodyMedium,

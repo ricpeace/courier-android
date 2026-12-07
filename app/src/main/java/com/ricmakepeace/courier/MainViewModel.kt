@@ -57,6 +57,8 @@ data class AiDownloadProgress(val bytesDownloaded: Long = 0, val totalBytes: Lon
 
 data class UiState(
     val hasKey: Boolean = false,
+    /** Parcel has refused the saved key (see [DeliveryRepository.keyRejected]); Settings says so. */
+    val keyRejected: Boolean = false,
     val deliveries: List<Delivery> = emptyList(),
     /** False until the saved copy has been read, so the empty state doesn't flash on launch. */
     val cacheLoaded: Boolean = false,
@@ -121,6 +123,7 @@ internal constructor(
     private val _state = MutableStateFlow(
         UiState(
             hasKey = keySaved,
+            keyRejected = repo.keyRejected,
             lastUpdated = repo.lastUpdated,
             notificationsEnabled = repo.notificationsEnabled,
             refreshSettings = repo.refreshSettings,
@@ -352,7 +355,7 @@ internal constructor(
             val changed = repo.replaceApiKey(key)
             if (changed) Notifier.cancelKeyRejected(getApplication())
             _state.update {
-                if (changed) it.copy(hasKey = keySaved, deliveries = emptyList(), cacheLoaded = true, lastUpdated = 0)
+                if (changed) it.copy(hasKey = keySaved, keyRejected = false, deliveries = emptyList(), cacheLoaded = true, lastUpdated = 0)
                 else it.copy(hasKey = keySaved)
             }
             updateWidget()
@@ -368,7 +371,7 @@ internal constructor(
             cancelScan()
             repo.signOut()
             Notifier.cancelAll(getApplication())
-            _state.update { it.copy(hasKey = false, deliveries = emptyList(), lastUpdated = 0) }
+            _state.update { it.copy(hasKey = false, keyRejected = false, deliveries = emptyList(), lastUpdated = 0) }
             updateWidget() // "Connect Courier to Parcel"
             syncBackgroundWork()
             syncConnectedExtras()
@@ -642,9 +645,11 @@ internal constructor(
         }
     }
 
-    /** Copies the repository's quota counters into [state], so Settings and Add redraw when they change. */
+    /** Copies the repository's quota counters and the key's standing into [state], so Settings and Add redraw when they change. */
     private fun syncQuotaState() {
-        _state.update { it.copy(readsUsedThisHour = repo.readsUsedThisHour(), addsLeftToday = repo.addsLeftToday()) }
+        _state.update {
+            it.copy(readsUsedThisHour = repo.readsUsedThisHour(), addsLeftToday = repo.addsLeftToday(), keyRejected = repo.keyRejected)
+        }
     }
 
     private fun syncBackgroundWork() {

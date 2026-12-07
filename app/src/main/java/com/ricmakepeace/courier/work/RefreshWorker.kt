@@ -66,10 +66,11 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (e is ApiException && e.keyRejected) {
+            if (e is ApiException && e.keyRejected && repo.keyRejected) {
                 // No more checks until the key works: the widget says so, and so does one notice.
+                // (A first refusal isn't believed yet: the next planned check asks again.)
                 CourierWidgets.updateAll(applicationContext)
-                if (isNewRejection(wasRejected, e)) Notifier.onKeyRejected(applicationContext)
+                if (isNewRejection(wasRejected, isRejected = true)) Notifier.onKeyRejected(applicationContext)
                 return Result.success()
             }
             // Try again at the next planned check; never hammer the API.
@@ -97,7 +98,7 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             hasApiKey && !keyRejected && (notificationsEnabled || widgetPlaced)
 
         /** Say so once per rejection, not on every check: only when the key wasn't already marked. */
-        fun isNewRejection(wasRejected: Boolean, error: ApiException): Boolean = error.keyRejected && !wasRejected
+        fun isNewRejection(wasRejected: Boolean, isRejected: Boolean): Boolean = isRejected && !wasRejected
 
         /**
          * Quiet hours as the checks see them. They're a notification setting, and stay saved while

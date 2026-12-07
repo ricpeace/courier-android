@@ -1,6 +1,5 @@
 package com.ricmakepeace.courier.work
 
-import com.ricmakepeace.courier.data.ApiException
 import com.ricmakepeace.courier.data.NotificationRules
 import com.ricmakepeace.courier.data.NotificationSettings
 import org.junit.Assert.assertEquals
@@ -22,10 +21,9 @@ class ClockChangeReceiverTest {
     }
 
     @Test fun aRejectionIsAnnouncedOnlyOnce() {
-        val refused = ApiException("No.", keyRejected = true)
-        assertTrue(RefreshWorker.isNewRejection(wasRejected = false, error = refused))
-        assertFalse(RefreshWorker.isNewRejection(wasRejected = true, error = refused))
-        assertFalse(RefreshWorker.isNewRejection(wasRejected = false, error = ApiException("Server error.")))
+        assertTrue(RefreshWorker.isNewRejection(wasRejected = false, isRejected = true))
+        assertFalse(RefreshWorker.isNewRejection(wasRejected = true, isRejected = true))
+        assertFalse(RefreshWorker.isNewRejection(wasRejected = false, isRejected = false))
     }
 
     @Test fun checksAreOnWithAKeyAndNotificationsOrAWidget() {

@@ -19,6 +19,7 @@ import java.io.File
  * Add `--ez summary true` to post the morning "due today" summary from files/after.json now,
  * whatever the time and even if today's has been sent (dates in the file must include today):
  *   adb shell am broadcast -n com.ricmakepeace.courier/.DebugNotifyReceiver --ez summary true
+ * Add `--ez rejected true` to post the "Parcel rejected the API key" notice.
  */
 class DebugNotifyReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -27,6 +28,10 @@ class DebugNotifyReceiver : BroadcastReceiver() {
             try {
                 if (intent.getBooleanExtra("clear", false)) {
                     Notifier.cancelAll(context)
+                    return@launch
+                }
+                if (intent.getBooleanExtra("rejected", false)) {
+                    Notifier.onKeyRejected(context)
                     return@launch
                 }
                 val after = parseDeliveries(File(context.filesDir, "after.json").readText())

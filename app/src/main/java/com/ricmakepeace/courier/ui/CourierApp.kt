@@ -274,6 +274,7 @@ fun CourierApp(vm: MainViewModel) {
                     ) }
                     current == SETTINGS -> SettingsScreen(
                         hasKey = state.hasKey,
+                        keyRejected = state.keyRejected,
                         notificationsEnabled = state.notificationsEnabled,
                         widgetPlaced = state.widgetPlaced,
                         refreshSettings = state.refreshSettings,

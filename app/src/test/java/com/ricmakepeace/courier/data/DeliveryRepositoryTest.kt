@@ -215,9 +215,11 @@ class DeliveryRepositoryTest {
 
     private val rejected = ApiException("Parcel didn't accept the API key.", keyRejected = true)
 
-    @Test fun refusedKeyIsRemembered() {
+    @Test fun refusedKeyIsRememberedAfterTwoRefusalsRunning() {
         assertFalse(repo.keyRejected)
         client.failFetch = rejected
+        runCatching { refresh() }
+        assertFalse("one refusal could be a hiccup at Parcel's end", repo.keyRejected)
         runCatching { refresh() }
         assertTrue(repo.keyRejected)
         assertEquals("no cooldown: opening the app may try again", 0, repo.rateLimitedUntil)
@@ -234,14 +236,26 @@ class DeliveryRepositoryTest {
     @Test fun successfulRefreshClearsTheRejection() {
         client.failFetch = rejected
         runCatching { refresh() }
+        runCatching { refresh() }
+        assertTrue(repo.keyRejected)
         client.failFetch = null
         assertNotNull(refresh())
         assertFalse(repo.keyRejected)
     }
 
+    @Test fun refusalsEitherSideOfASuccessDontAddUp() {
+        client.failFetch = rejected
+        runCatching { refresh() }
+        client.failFetch = null
+        assertNotNull(refresh())
+        client.failFetch = rejected
+        runCatching { refresh() }
+        assertFalse(repo.keyRejected)
+    }
+
     @Test fun newKeyClearsTheRejection() = runBlocking {
         client.failFetch = rejected
-        runCatching { repo.refresh(force = true) }
+        repeat(2) { runCatching { repo.refresh(force = true) } }
         assertTrue(repo.keyRejected)
         repo.replaceApiKey("key-2")
         assertFalse(repo.keyRejected)
@@ -249,7 +263,7 @@ class DeliveryRepositoryTest {
 
     @Test fun signOutClearsTheRejection() = runBlocking {
         client.failFetch = rejected
-        runCatching { repo.refresh(force = true) }
+        repeat(2) { runCatching { repo.refresh(force = true) } }
         repo.signOut()
         assertFalse(repo.keyRejected)
     }
