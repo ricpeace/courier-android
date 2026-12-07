@@ -22,6 +22,8 @@ official API (Premium). Same account as Parcel on your Mac and iPhone, so everyt
 - Notifications when a delivery changes: choose every update, status changes or key moments only;
   separate sound settings for key moments, problems and other updates; quiet hours (no background
   checks until they end); mute a delivery
+- A silent notification when Parcel moves a delivery's expected day ("Now expected Thu 10 Dec"), unless
+  you've chosen key moments only
 - Only out for delivery, delivered and problems reach a Wear OS watch
 - Android 16+: a Live Update (status-bar chip, lock screen card with a journey bar) while a parcel
   is out for delivery, with a "Track live" button that opens the carrier's own tracking page or app.
@@ -33,6 +35,8 @@ official API (Premium). Same account as Parcel on your Mac and iPhone, so everyt
   they're due, plus an add button and a summary line at 4×4. Tap a delivery to open it. It only shows
   what the app already has, so it never uses up Parcel's hourly limit, and it follows your wallpaper
   colours and dark mode
+- While a widget is on a home screen, background checks keep running even with notifications off, so
+  the widget stays up to date
 - Optional on-device AI (Settings, off by default): on phones with Gemini Nano, it fills in the
   description and postcode from a shared dispatch email, shortens long delivery names and updates
   that would otherwise be cut off, writes the widget's one-line summary, and places depot names the
