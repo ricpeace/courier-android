@@ -168,7 +168,7 @@ object Notifier {
         // Short first line for the watch and the collapsed view; the scan and estimate when expanded.
         val headline = NotificationRules.headline(d, today, is24)
         // Expanded, the update shows below: don't give a window it already states twice.
-        val bigHeadline = if (NotificationRules.timeIsInLatestUpdate(d, today)) d.status.label else headline
+        val bigHeadline = if (NotificationRules.timeToday(d, today)?.inLatestUpdate == true) d.status.label else headline
         val builder = NotificationCompat.Builder(context, channel)
             .setSmallIcon(StatusIcons.forStatus(d.status))
             .setColor(d.status.colorArgb)
@@ -194,8 +194,8 @@ object Notifier {
         val is24 = DateFormat.is24HourFormat(context)
         val today = now.toLocalDate()
         // No "Expected 11:23–12:23" in front of the update that says just that.
-        val window = NotificationRules.timeWindowToday(d, today, is24)
-            ?.takeIf { !NotificationRules.timeIsInLatestUpdate(d, today) }
+        val time = NotificationRules.timeToday(d, today)
+        val window = time?.takeIf { !it.inLatestUpdate }?.label(is24)
         val text = listOfNotNull(
             window?.let { "Expected $it" },
             d.latestEvent?.text?.takeIf { it.isNotBlank() && it != d.status.label },
@@ -224,7 +224,7 @@ object Notifier {
             .setStyle(style)
             .setOngoing(true)
             .setRequestPromotedOngoing(true)
-            .setShortCriticalText(NotificationRules.chipText(d, today, is24))
+            .setShortCriticalText(NotificationRules.chipText(time, is24))
             .setShowWhen(false)
             .setOnlyAlertOnce(true)
             .setSilent(true)

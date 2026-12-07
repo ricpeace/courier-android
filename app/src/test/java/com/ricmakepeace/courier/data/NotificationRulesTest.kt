@@ -82,13 +82,13 @@ class NotificationRulesTest {
         assertEquals("2–4pm", NotificationRules.timeWindowToday(windowed, today, is24Hour = false))
         assertEquals("14:00–16:00", NotificationRules.timeWindowToday(windowed, today, is24Hour = true))
         assertEquals("Out for delivery · 2–4pm", NotificationRules.headline(windowed, today, is24Hour = false))
-        assertEquals("2–4pm", NotificationRules.chipText(windowed, today, is24Hour = false))
-        assertEquals("14:00", NotificationRules.chipText(windowed, today, is24Hour = true)) // window too long
+        assertEquals("2–4pm", NotificationRules.chipText(NotificationRules.timeToday(windowed, today), is24Hour = false))
+        assertEquals("14:00", NotificationRules.chipText(NotificationRules.timeToday(windowed, today), is24Hour = true)) // window too long
     }
 
     @Test
     fun dateOnlyEstimates() {
-        assertEquals("Today", NotificationRules.chipText(d(DeliveryStatus.OUT_FOR_DELIVERY, expected = "2026-11-10"), today, false))
+        assertEquals("Today", NotificationRules.chipText(NotificationRules.timeToday(d(DeliveryStatus.OUT_FOR_DELIVERY, expected = "2026-11-10"), today), false))
         assertEquals(
             "In transit · due tomorrow",
             NotificationRules.headline(d(DeliveryStatus.IN_TRANSIT, expected = "2026-11-11"), today, false),
@@ -203,15 +203,15 @@ class NotificationRulesTest {
             ),
             null, "2026-11-10", null, null, null,
         )
-        assertEquals("11:23", NotificationRules.chipText(nike, today, is24Hour = true))
-        assertEquals("11:23am", NotificationRules.chipText(nike, today, is24Hour = false))
+        assertEquals("11:23", NotificationRules.chipText(NotificationRules.timeToday(nike, today), is24Hour = true))
+        assertEquals("11:23am", NotificationRules.chipText(NotificationRules.timeToday(nike, today), is24Hour = false))
         assertEquals("Out for delivery · 11:23–12:23", NotificationRules.headline(nike, today, is24Hour = true))
         val time = NotificationRules.timeToday(nike, today)
-        assertEquals("Your parcel will be with you today between 11:23 and 12:23", time?.fromUpdate)
+        assertTrue(time!!.inLatestUpdate)
         // The bar moves too: 07:40 (first scan today) to 12:23.
         assertEquals(279, NotificationRules.liveBar(nike, at("11:23")).windowOpens)
         // Yesterday's update about a window isn't today's.
-        assertEquals("Today", NotificationRules.chipText(nike, today.plusDays(1), is24Hour = true))
+        assertEquals("Today", NotificationRules.chipText(NotificationRules.timeToday(nike, today.plusDays(1)), is24Hour = true))
     }
 
     @Test
@@ -221,8 +221,8 @@ class NotificationRulesTest {
             listOf(DeliveryEvent("Due between 11:23 and 12:23", "2026-11-10 07:40:00", null, null)),
             null, "2026-11-10 14:00:00", "2026-11-10 15:00:00", null, null,
         )
-        assertEquals("14:00", NotificationRules.chipText(d, today, is24Hour = true))
-        assertNull(NotificationRules.timeToday(d, today)?.fromUpdate)
+        assertEquals("14:00", NotificationRules.chipText(NotificationRules.timeToday(d, today), is24Hour = true))
+        assertFalse(NotificationRules.timeToday(d, today)!!.inLatestUpdate)
     }
 
     private fun dpd(status: DeliveryStatus, expected: String?, vararg events: Pair<String, String>) = Delivery(
@@ -234,18 +234,18 @@ class NotificationRulesTest {
     @Test
     fun parcelsOwnTimeShowsEvenWithNoUpdates() {
         val d = dpd(DeliveryStatus.OUT_FOR_DELIVERY, "2026-11-10 14:00:00")
-        assertFalse(NotificationRules.timeIsInLatestUpdate(d, today))
-        assertEquals("14:00", NotificationRules.chipText(d, today, is24Hour = true))
+        assertFalse(NotificationRules.timeToday(d, today)!!.inLatestUpdate)
+        assertEquals("14:00", NotificationRules.chipText(NotificationRules.timeToday(d, today), is24Hour = true))
     }
 
     @Test
     fun theWindowIsInTheLatestUpdateOnlyWhenItWasReadFromIt() {
         val window = "Your parcel will be with you today between 11:23 and 12:23"
         val d = dpd(DeliveryStatus.OUT_FOR_DELIVERY, "2026-11-10", window to "2026-11-10 07:40:00")
-        assertTrue(NotificationRules.timeIsInLatestUpdate(d, today))
+        assertTrue(NotificationRules.timeToday(d, today)!!.inLatestUpdate)
         val later = dpd(DeliveryStatus.OUT_FOR_DELIVERY, "2026-11-10", "Your driver is Sam" to "2026-11-10 09:00:00", window to "2026-11-10 07:40:00")
-        assertFalse(NotificationRules.timeIsInLatestUpdate(later, today))
-        assertEquals("11:23", NotificationRules.chipText(later, today, is24Hour = true))
+        assertFalse(NotificationRules.timeToday(later, today)!!.inLatestUpdate)
+        assertEquals("11:23", NotificationRules.chipText(NotificationRules.timeToday(later, today), is24Hour = true))
     }
 
     @Test
@@ -256,7 +256,7 @@ class NotificationRulesTest {
             "Your parcel will be with you today between 11:23 and 12:23" to "2026-11-10 07:40:00",
         )
         assertNull(NotificationRules.timeToday(d, today))
-        assertEquals("Today", NotificationRules.chipText(d, today, is24Hour = true))
+        assertEquals("Today", NotificationRules.chipText(NotificationRules.timeToday(d, today), is24Hour = true))
     }
 
     @Test

@@ -74,6 +74,8 @@ class TimeInTextTest {
         finds("09:00", "12:00", "Re-delivery booked for Thurs between 9am and 12pm")
         finds("09:00", "12:00", "Delivering today, 3rd December, between 9am and 12pm")
         finds("09:00", "12:00", "Delivering 03/12/2026 between 9am and 12pm")
+        finds("09:00", "12:00", "Delivering 2026-12-03 between 9am and 12pm")
+        findsNothing("Delivering 12/22/2026 between 9am and 12pm") // month first, when only that makes sense
         // A street isn't a month, and a time isn't a date.
         finds("09:00", "12:00", "Leaving 5 Market Street between 9am and 12pm")
         finds("14:30", null, "Driver due from 2.30pm")

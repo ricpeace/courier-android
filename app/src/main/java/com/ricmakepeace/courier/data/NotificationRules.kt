@@ -132,8 +132,17 @@ object NotificationRules {
         if (is24Hour) t.format(DateTimeFormatter.ofPattern("HH:mm"))
         else t.format(DateTimeFormatter.ofPattern("h:mma", Locale.UK)).lowercase().replace(":00", "")
 
-    /** When it's due today: a time, maybe a window, and the update it was read from (null: Parcel's own). */
-    data class TimeToday(val start: LocalDateTime, val end: LocalDateTime?, val fromUpdate: String?)
+    /** When it's due today: a time, maybe a window, and whether it was read from the latest update's wording. */
+    data class TimeToday(val start: LocalDateTime, val end: LocalDateTime?, val inLatestUpdate: Boolean = false) {
+        /** "2–4pm", "14:00–16:00" or "2pm". */
+        fun label(is24Hour: Boolean): String {
+            val from = clock(start, is24Hour)
+            val to = end?.let { clock(it, is24Hour) } ?: return from
+            // "2pm–4pm" reads better as "2–4pm".
+            val suffix = listOf("am", "pm").firstOrNull { from.endsWith(it) && to.endsWith(it) }
+            return if (suffix != null) "${from.removeSuffix(suffix)}–$to" else "$from–$to"
+        }
+    }
 
     /** Statuses where a window in the update wording means when it'll arrive (not opening hours). */
     private val WORDING_STATUSES = setOf(DeliveryStatus.OUT_FOR_DELIVERY, DeliveryStatus.IN_TRANSIT)
@@ -147,36 +156,22 @@ object NotificationRules {
     fun timeToday(d: Delivery, today: LocalDate): TimeToday? {
         d.expectedStart?.takeIf { it.hasTime && it.dateTime.toLocalDate() == today }?.let { start ->
             val end = d.expectedEnd?.takeIf { it.hasTime && it.dateTime.toLocalDate() == today && it.dateTime > start.dateTime }
-            return TimeToday(start.dateTime, end?.dateTime, null)
+            return TimeToday(start.dateTime, end?.dateTime)
         }
         if (d.status !in WORDING_STATUSES) return null
         // Parcel's estimate is for a later day: the wording's window is likely about that day too.
         if (d.expectedStart?.dateTime?.toLocalDate()?.isAfter(today) == true) return null
-        for (e in d.events) {
+        for ((i, e) in d.events.withIndex()) {
             if (DateParse.parse(e.date)?.dateTime?.toLocalDate() != today) continue
             if (TimeInText.namesAnotherDay(e.text, today)) return null
-            val w = TimeInText.find(e.text, today) ?: continue
-            return TimeToday(today.atTime(w.start), w.end?.let(today::atTime), e.text)
+            val w = TimeInText.windowIn(e.text) ?: continue
+            return TimeToday(today.atTime(w.start), w.end?.let(today::atTime), inLatestUpdate = i == 0)
         }
         return null
     }
 
-    /** True when today's time was read from the latest update, so showing both would say it twice. */
-    fun timeIsInLatestUpdate(d: Delivery, today: LocalDate): Boolean {
-        val from = timeToday(d, today)?.fromUpdate ?: return false
-        return from == d.latestEvent?.text
-    }
-
     /** "2–4pm", "14:00–16:00" or "2pm" when there's a time for today ([timeToday]); null otherwise. */
-    fun timeWindowToday(d: Delivery, today: LocalDate, is24Hour: Boolean): String? {
-        val time = timeToday(d, today) ?: return null
-        val from = clock(time.start, is24Hour)
-        val end = time.end ?: return from
-        val to = clock(end, is24Hour)
-        // "2pm–4pm" reads better as "2–4pm".
-        val suffix = listOf("am", "pm").firstOrNull { from.endsWith(it) && to.endsWith(it) }
-        return if (suffix != null) "${from.removeSuffix(suffix)}–$to" else "$from–$to"
-    }
+    fun timeWindowToday(d: Delivery, today: LocalDate, is24Hour: Boolean): String? = timeToday(d, today)?.label(is24Hour)
 
     /** "2–4pm", "due today", "due tomorrow", "due Thu 12 Nov"; null when unknown or delivered. */
     fun expectedShort(d: Delivery, today: LocalDate, is24Hour: Boolean): String? {
@@ -195,12 +190,10 @@ object NotificationRules {
     fun headline(d: Delivery, today: LocalDate, is24Hour: Boolean): String =
         listOfNotNull(d.status.label, expectedShort(d, today, is24Hour)).joinToString(" · ")
 
-    /** Status-bar chip: Android shows up to about 7 characters. */
-    fun chipText(d: Delivery, today: LocalDate, is24Hour: Boolean): String {
-        val window = timeWindowToday(d, today, is24Hour) ?: return "Today"
-        if (window.length <= 7) return window
+    /** Status-bar chip for [time] ([timeToday]): Android shows up to about 7 characters. */
+    fun chipText(time: TimeToday?, is24Hour: Boolean): String {
+        val window = time?.label(is24Hour) ?: return "Today"
         // Too long for the chip ("10:30–11:30am"): show just the start ("10:30am").
-        val start = timeToday(d, today)?.start ?: return window
-        return clock(start, is24Hour)
+        return if (window.length <= 7) window else clock(time.start, is24Hour)
     }
 }

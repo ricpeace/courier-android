@@ -1,10 +1,10 @@
 package com.ricmakepeace.courier.data
 
 import java.time.DateTimeException
-import java.time.DayOfWeek
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.Month
 import java.time.format.TextStyle
 import java.util.Locale
 
@@ -27,25 +27,23 @@ object TimeInText {
     private const val DASH = """\s*(?:-|–|—|(?<![a-z])(?:to|until|till)(?![a-z]))\s*"""
 
     /** "2-4pm", "11-1pm": the am/pm at the end goes for both. */
-    private val sharedSuffix = Regex("""(?<![\d:.])(\d{1,2})(?:[:.](\d{2}))?$DASH(\d{1,2})(?:[:.](\d{2}))?\s*([ap])\.?m\.?(?![a-z])""", RegexOption.IGNORE_CASE)
+    private val sharedSuffix = Regex("""(?<![\d:.])(\d{1,2})(?:[:.](\d{2}))?$DASH$TIME""", RegexOption.IGNORE_CASE)
     private val between = Regex("""\bbetween\s+$TIME_OR_CLOCK\s+and\s+$TIME_OR_CLOCK""", RegexOption.IGNORE_CASE)
     private val range = Regex("""(?<![\d:.])$TIME_OR_CLOCK$DASH$TIME_OR_CLOCK""", RegexOption.IGNORE_CASE)
     private val from = Regex("""\b(?:from|after)\s+$TIME_OR_CLOCK""", RegexOption.IGNORE_CASE)
 
     /** Days by name: "tomorrow", "Friday", "Fri", "Thurs", "Weds". */
     private val dayName = Regex(
-        """\b(tomorrow|yesterday|next week|monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|weds?|thu|thurs?|fri|sat|sun)\b""",
+        """\b(tomorrow|yesterday|next week|monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|weds?|thu(?:rs?)?|fri|sat|sun)\b""",
         RegexOption.IGNORE_CASE,
     )
-    private val MONTHS = listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
-
     // Whole month names or their short forms only, so "5 Market Street" isn't March.
     private const val MONTH_WORD =
         "(?:january|february|march|april|may|june|july|august|september|october|november|december|" +
             "jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)"
 
     // 12/12, 3.12.2026, 03-12-26: day first, as in the UK. Not "2.30pm".
-    private val numericDate = Regex("""(?<![\d:.])(\d{1,2})[./-](\d{1,2})(?:[./-](\d{2}|\d{4}))?(?![\d:])(?!\s*[ap]\.?m)""", RegexOption.IGNORE_CASE)
+    private val numericDate = Regex("""(?<![\d:./-])(\d{1,2})[./-](\d{1,2})(?:[./-](\d{2}|\d{4}))?(?![\d:])(?!\s*[ap]\.?m)""", RegexOption.IGNORE_CASE)
     private val isoDate = Regex("""\b(\d{4})-(\d{1,2})-(\d{1,2})\b""")
 
     // "12 Dec", "12th December", "Dec 12".
@@ -56,8 +54,10 @@ object TimeInText {
      * The window in [text], or null if there's no clear one, or the text names a day other than
      * [today] ("tomorrow", "Friday", "12 Dec"). "Thursday between 11:23 and 12:23" counts on a Thursday.
      */
-    fun find(text: String, today: LocalDate): Window? {
-        if (namesAnotherDay(text, today)) return null
+    fun find(text: String, today: LocalDate): Window? = if (namesAnotherDay(text, today)) null else windowIn(text)
+
+    /** The window in [text], whatever day it's about: [find] without the day check. */
+    internal fun windowIn(text: String): Window? {
         sharedSuffix.find(text)?.let { m ->
             val g = m.groupValues
             val pm = g[5].equals("p", ignoreCase = true)
@@ -94,8 +94,13 @@ object TimeInText {
                 false // not a date after all ("2.30", "11.45")
             }
         }
-        fun month(word: String): Int = MONTHS.indexOf(word.lowercase().take(3)) + 1
-        return numericDate.findAll(text).any { other(it.groupValues[1].toInt(), it.groupValues[2].toInt(), it.groupValues[3].toIntOrNull()) } ||
+        fun month(word: String): Int = Month.entries.first { it.name.startsWith(word.take(3).uppercase()) }.value
+        return numericDate.findAll(text).any {
+            val a = it.groupValues[1].toInt()
+            val b = it.groupValues[2].toInt()
+            // Day first, unless only month first makes sense (11/22/2026), as in Dates.friendlyDatesIn.
+            if (a <= 12 && b > 12) other(b, a, it.groupValues[3].toIntOrNull()) else other(a, b, it.groupValues[3].toIntOrNull())
+        } ||
             isoDate.findAll(text).any { other(it.groupValues[3].toInt(), it.groupValues[2].toInt(), it.groupValues[1].toInt()) } ||
             dayMonth.findAll(text).any { other(it.groupValues[1].toInt(), month(it.groupValues[2]), null) } ||
             monthDay.findAll(text).any { other(it.groupValues[2].toInt(), month(it.groupValues[1]), null) }
