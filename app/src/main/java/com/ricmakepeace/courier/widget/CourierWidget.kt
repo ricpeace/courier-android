@@ -1,6 +1,8 @@
 package com.ricmakepeace.courier.widget
 
+import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
+import android.content.ComponentName
 import android.content.Context
 import android.os.Build
 import android.text.format.DateFormat
@@ -26,6 +28,7 @@ import com.ricmakepeace.courier.data.DigestCache
 import com.ricmakepeace.courier.data.FileMemo
 import com.ricmakepeace.courier.data.SavedDigest
 import com.ricmakepeace.courier.data.ShortTexts
+import com.ricmakepeace.courier.work.RefreshWorker
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -82,9 +85,35 @@ class CourierWidget : GlanceAppWidget() {
 class CourierWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = CourierWidget()
 
+    /** The first widget was added: background checks may now be wanted just to keep it fresh. */
+    override fun onEnabled(context: Context) {
+        super.onEnabled(context)
+        syncChecks(context)
+    }
+
     override fun onDisabled(context: Context) {
         super.onDisabled(context)
         WidgetClock.cancel(context) // the last widget was removed
+        syncChecks(context)
+    }
+
+    /**
+     * Starts or stops the background checks without the app being opened. It asks Android which
+     * widgets exist now rather than trusting which broadcast this was: removing the last widget
+     * and adding one straight after sends both, and they may be handled in either order.
+     */
+    private fun syncChecks(context: Context) {
+        val app = context.applicationContext
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.Default).launch {
+            try {
+                RefreshWorker.sync(app)
+            } catch (_: Exception) {
+                // The app re-plans on its next start, and a check that's no longer wanted stops itself.
+            } finally {
+                pending.finish()
+            }
+        }
     }
 }
 
@@ -94,6 +123,17 @@ object CourierWidgets {
 
     /** Bumped on every [updateAll], so widgets already on screen reload their data. */
     internal val version = _version.asStateFlow()
+
+    /**
+     * Whether a Courier widget is on any home screen now. Asks Android directly (no Glance session
+     * needed), so it's safe from a receiver or the worker. False if Android can't say.
+     */
+    fun anyPlaced(context: Context): Boolean = try {
+        val app = context.applicationContext
+        AppWidgetManager.getInstance(app).getAppWidgetIds(ComponentName(app, CourierWidgetReceiver::class.java)).isNotEmpty()
+    } catch (_: Exception) {
+        false // e.g. a device without home-screen widgets
+    }
 
     /**
      * Redraws every Courier widget from the saved data. Cheap when there are none. Never throws:

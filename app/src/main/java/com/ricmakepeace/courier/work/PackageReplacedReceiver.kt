@@ -3,7 +3,6 @@ package com.ricmakepeace.courier.work
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import com.ricmakepeace.courier.data.DeliveryRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -20,8 +19,7 @@ class PackageReplacedReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(Dispatchers.Default).launch {
             try {
-                val repo = DeliveryRepository.get(app)
-                if (RefreshWorker.checksAreOn(repo.apiKey != null, repo.notificationsEnabled)) RefreshWorker.schedule(app)
+                RefreshWorker.sync(app)
             } catch (_: Exception) {
                 // The app re-plans on its next start anyway.
             } finally {

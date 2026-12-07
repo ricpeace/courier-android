@@ -10,6 +10,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.ricmakepeace.courier.data.DeliveryRepository
 import com.ricmakepeace.courier.data.NotificationRules
+import com.ricmakepeace.courier.data.NotificationSettings
 import com.ricmakepeace.courier.data.RefreshPlanner
 import com.ricmakepeace.courier.widget.CourierWidgets
 import java.time.Duration
@@ -18,25 +19,31 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
- * Checks Parcel in the background and notifies on changes. Each run plans the next one
- * (see [RefreshPlanner]), so the gap can change on the fly in smart mode. No checks run in
- * quiet hours: the first one afterwards catches up on anything that changed overnight.
+ * Checks Parcel in the background, redraws the widget and notifies on changes. Each run plans
+ * the next one (see [RefreshPlanner]), so the gap can change on the fly in smart mode. No checks
+ * run in quiet hours: the first one afterwards catches up on anything that changed overnight.
+ * Checks run for notifications, for a widget on a home screen, or both (see [checksAreOn]).
  * Always leaves a few of the 20 hourly reads spare so pull-to-refresh keeps working.
  */
 class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
         val repo = DeliveryRepository.get(applicationContext)
-        if (repo.apiKey == null || !repo.notificationsEnabled) return Result.success()
-        if (!Notifier.canNotify(applicationContext)) {
+        val widgetPlaced = CourierWidgets.anyPlaced(applicationContext)
+        // Asked again on every run, so a check left queued after the last widget went stops here.
+        if (!checksAreOn(repo.apiKey != null, repo.notificationsEnabled, widgetPlaced)) return Result.success()
+        if (!widgetPlaced && !Notifier.canNotify(applicationContext)) {
             // Fetching now would update the saved copy without telling anyone, so those
             // changes would never be announced. Wait until notifications are allowed again.
+            // (With a widget placed the fetch is worth it anyway: the widget shows the changes.)
             if (!isStopped) enqueueNext(applicationContext, ExistingWorkPolicy.APPEND_OR_REPLACE)
             return Result.success()
         }
-        if (NotificationRules.inQuietHours(LocalTime.now(), repo.notificationSettings)) {
+        if (NotificationRules.inQuietHours(LocalTime.now(), quietHoursForChecks(repo.notificationSettings, repo.notificationsEnabled))) {
             // Ran late into quiet hours (e.g. waiting for a network): wait for them to end.
             if (!isStopped) enqueueNext(applicationContext, ExistingWorkPolicy.APPEND_OR_REPLACE)
             return Result.success()
@@ -46,6 +53,7 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             if (result != null) {
                 // First, and on its own: a problem posting notifications mustn't leave the widget stale.
                 CourierWidgets.updateAll(applicationContext)
+                // Announces nothing while notifications are switched off or blocked by Android.
                 Notifier.onRefreshed(applicationContext, result.previous, result.current)
             }
         } catch (e: CancellationException) {
@@ -63,13 +71,40 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         private const val OLD_PERIODIC_NAME = "parcel-refresh" // used by the first version
         private val MIN_GAP: Duration = Duration.ofMinutes(15)
 
-        /** The app's rule for whether background checks should be scheduled at all. */
-        fun checksAreOn(hasApiKey: Boolean, notificationsEnabled: Boolean): Boolean = hasApiKey && notificationsEnabled
+        /** One [sync] at a time: adding and removing widgets can ask twice in quick succession. */
+        private val syncing = Mutex()
 
-        /** Re-plan the next check from the latest data and settings. */
-        suspend fun schedule(context: Context) = enqueueNext(context, ExistingWorkPolicy.REPLACE)
+        /**
+         * The app's rule for whether background checks should be scheduled at all: there's someone
+         * to tell (notifications) or something to keep fresh (a widget on a home screen). With
+         * neither, checking would only spend battery and Parcel's quota.
+         */
+        fun checksAreOn(hasApiKey: Boolean, notificationsEnabled: Boolean, widgetPlaced: Boolean): Boolean =
+            hasApiKey && (notificationsEnabled || widgetPlaced)
 
-        fun cancel(context: Context) {
+        /**
+         * Quiet hours as the checks see them. They're a notification setting, and stay saved while
+         * the Notifications switch is off; checks that run only for the widget ignore them.
+         */
+        fun quietHoursForChecks(settings: NotificationSettings, notificationsEnabled: Boolean): NotificationSettings =
+            if (notificationsEnabled || !settings.quietHours) settings else settings.copy(quietHours = false)
+
+        /**
+         * The one place that starts or stops the checks: re-plans the next one from the latest data
+         * and settings when [checksAreOn], cancels it otherwise. Fetches nothing.
+         * @return whether checks are on.
+         */
+        suspend fun sync(
+            context: Context,
+            widgetPlaced: Boolean = CourierWidgets.anyPlaced(context),
+            repo: DeliveryRepository = DeliveryRepository.get(context),
+        ): Boolean = syncing.withLock {
+            val on = checksAreOn(repo.apiKey != null, repo.notificationsEnabled, widgetPlaced)
+            if (on) enqueueNext(context, ExistingWorkPolicy.REPLACE) else cancel(context)
+            on
+        }
+
+        private fun cancel(context: Context) {
             val wm = WorkManager.getInstance(context)
             wm.cancelUniqueWork(NAME)
             wm.cancelUniqueWork(OLD_PERIODIC_NAME)
@@ -86,7 +121,8 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             val cooldown = local(repo.rateLimitedUntil)
             val planned = RefreshPlanner.nextCheckAt(repo.refreshSettings, repo.cachedDeliveries().orEmpty(), last, now, cooldown)
                 .coerceAtLeast(now.plus(MIN_GAP))
-            val next = NotificationRules.outsideQuietHours(planned, repo.notificationSettings)
+            val quiet = quietHoursForChecks(repo.notificationSettings, repo.notificationsEnabled)
+            val next = NotificationRules.outsideQuietHours(planned, quiet)
             val delay = Duration.between(now, next)
 
             val request = OneTimeWorkRequestBuilder<RefreshWorker>()

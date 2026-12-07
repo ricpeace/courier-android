@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.work.WorkManager
 import androidx.work.testing.WorkManagerTestInitHelper
 import com.google.mlkit.genai.common.FeatureStatus
 import com.ricmakepeace.courier.data.AiDownload
@@ -72,6 +73,9 @@ class MainViewModelTest {
     private lateinit var ai: OnDeviceAi
     private val store = ViewModelStore()
 
+    /** Stands in for a Courier widget on the home screen. */
+    private var widgetPlaced = false
+
     @Before fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         app = RuntimeEnvironment.getApplication()
@@ -100,7 +104,7 @@ class MainViewModelTest {
 
     /** A view model on [repo], once it has read the saved list and the carriers. */
     private fun viewModel(): MainViewModel {
-        val factory = viewModelFactory { initializer { MainViewModel(app, repo, ai) } }
+        val factory = viewModelFactory { initializer { MainViewModel(app, repo, ai) { widgetPlaced } } }
         val vm = ViewModelProvider.create(store, factory)[MainViewModel::class.java]
         vm.awaitState { it.cacheLoaded && it.carriersLoaded }
         return vm
@@ -360,6 +364,37 @@ class MainViewModelTest {
         vm.setNotifications(false)
         assertFalse(vm.state.value.notificationsEnabled)
         assertFalse(repo.notificationsEnabled)
+    }
+
+    private fun checkIsQueued(): Boolean =
+        WorkManager.getInstance(app).getWorkInfosForUniqueWork("parcel-check").get().any { !it.state.isFinished }
+
+    @Test fun aWidgetKeepsChecksRunningWithNotificationsOff() {
+        repo.apiKey = "key-1"
+        repo.notificationsEnabled = false
+        widgetPlaced = true
+        val vm = viewModel()
+        vm.awaitState { it.widgetPlaced }
+        assertTrue(checkIsQueued())
+        assertEquals("planning a check fetches nothing", 0, client.fetches.get())
+
+        // The last widget is removed while the app is in the background: seen on the next resume.
+        widgetPlaced = false
+        vm.onResumed()
+        vm.awaitState { !it.widgetPlaced }
+        assertFalse(checkIsQueued())
+
+        vm.setNotifications(true)
+        vm.awaitState { it.notificationsEnabled }
+        assertTrue(runBlocking { withTimeout(5_000) { while (!checkIsQueued()) kotlinx.coroutines.delay(10); true } })
+    }
+
+    @Test fun aWidgetAloneStartsNoChecksWithoutAKey() {
+        repo.notificationsEnabled = false
+        widgetPlaced = true
+        val vm = viewModel()
+        vm.awaitState { it.widgetPlaced }
+        assertFalse(checkIsQueued())
     }
 
     @Test fun refreshSettingsAreSavedAndShown() {

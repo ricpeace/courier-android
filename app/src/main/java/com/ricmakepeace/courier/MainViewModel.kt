@@ -1,6 +1,7 @@
 package com.ricmakepeace.courier
 
 import android.app.Application
+import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.ricmakepeace.courier.data.AiDownload
@@ -65,6 +66,8 @@ data class UiState(
     val adding: Boolean = false,
     val lastUpdated: Long = 0,
     val notificationsEnabled: Boolean = true,
+    /** A Courier widget is on a home screen, so background checks run even with notifications off. */
+    val widgetPlaced: Boolean = false,
     val refreshSettings: RefreshSettings = RefreshSettings(),
     val notificationSettings: NotificationSettings = NotificationSettings(),
     val mutedDeliveries: Set<String> = emptySet(),
@@ -108,6 +111,8 @@ internal constructor(
     app: Application,
     private val repo: DeliveryRepository,
     private val ai: OnDeviceAi,
+    /** Whether a Courier widget is on a home screen; asked again whenever checks are re-planned. */
+    private val widgetPlaced: (Context) -> Boolean = CourierWidgets::anyPlaced,
 ) : AndroidViewModel(app) {
 
     /** The app's own: the shared repository and AI (the system's view model factory calls this). */
@@ -244,6 +249,8 @@ internal constructor(
         resumes.update { it + 1 }
         // Picks up a change of font size (which sets how many rows fit) when the app is next opened.
         updateWidget()
+        // A widget can be added or removed while the app is in the background.
+        if (widgetPlaced(getApplication()) != _state.value.widgetPlaced) syncBackgroundWork()
         // A check made while the app wasn't in front can't have got a yes: ask again now it is.
         val s = _state.value
         if (s.aiEnabled && !s.aiAvailable && !s.aiChecking && s.aiDownload == null) checkAi()
@@ -636,9 +643,9 @@ internal constructor(
     private fun syncBackgroundWork() {
         val ctx = getApplication<Application>()
         viewModelScope.launch {
-            if (RefreshWorker.checksAreOn(keySaved, repo.notificationsEnabled)) RefreshWorker.schedule(ctx)
-            else RefreshWorker.cancel(ctx)
-            _state.update { it.copy(nextCheckAt = repo.nextCheckAt) }
+            val placed = widgetPlaced(ctx)
+            RefreshWorker.sync(ctx, placed, repo)
+            _state.update { it.copy(widgetPlaced = placed, nextCheckAt = repo.nextCheckAt) }
         }
     }
 

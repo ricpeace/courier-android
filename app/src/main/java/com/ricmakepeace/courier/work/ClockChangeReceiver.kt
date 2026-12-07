@@ -3,7 +3,6 @@ package com.ricmakepeace.courier.work
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import com.ricmakepeace.courier.data.DeliveryRepository
 import com.ricmakepeace.courier.data.TimeZones
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -13,7 +12,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 /**
  * The queued background check has a fixed delay, so after a time-zone or clock change it would
  * run at the old moment ("daily at 08:00" firing at 03:00 after a flight). This plans it again
- * in the new local time, only when checks are switched on. It fetches nothing, so it costs no
+ * in the new local time, only when checks are on. It fetches nothing, so it costs no
  * Parcel quota.
  */
 class ClockChangeReceiver : BroadcastReceiver() {
@@ -27,8 +26,7 @@ class ClockChangeReceiver : BroadcastReceiver() {
             try {
                 // A receiver has 10 s; if planning can't finish well inside that, the next run re-plans anyway.
                 withTimeoutOrNull(TIMEOUT_MS) {
-                    val repo = DeliveryRepository.get(app)
-                    if (RefreshWorker.checksAreOn(repo.apiKey != null, repo.notificationsEnabled)) RefreshWorker.schedule(app)
+                    RefreshWorker.sync(app)
                 }
             } catch (_: Exception) {
                 // The app re-plans on its next start anyway.

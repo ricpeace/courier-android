@@ -61,6 +61,7 @@ import com.ricmakepeace.courier.data.NotificationSettings
 import com.ricmakepeace.courier.data.NotifyLevel
 import com.ricmakepeace.courier.data.RefreshInterval
 import com.ricmakepeace.courier.work.Notifier
+import com.ricmakepeace.courier.work.RefreshWorker
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
@@ -78,6 +79,8 @@ import java.time.format.FormatStyle
 fun SettingsScreen(
     hasKey: Boolean,
     notificationsEnabled: Boolean,
+    /** A Courier widget is on a home screen: checks run for it even with notifications off. */
+    widgetPlaced: Boolean,
     refreshSettings: RefreshSettings,
     notificationSettings: NotificationSettings,
     onNotificationSettingsChange: (NotificationSettings) -> Unit,
@@ -176,9 +179,9 @@ fun SettingsScreen(
                 enabled = hasKey,
             )
 
-            if (hasKey && notificationsEnabled) {
-                NotificationOptions(notificationSettings, onNotificationSettingsChange)
-                CheckFrequency(refreshSettings, nextCheckAt, closeWatchCount, onRefreshSettingsChange)
+            if (hasKey && notificationsEnabled) NotificationOptions(notificationSettings, onNotificationSettingsChange)
+            if (RefreshWorker.checksAreOn(hasKey, notificationsEnabled, widgetPlaced)) {
+                CheckFrequency(refreshSettings, nextCheckAt, closeWatchCount, forWidgetOnly = !notificationsEnabled, onRefreshSettingsChange)
             }
 
             SectionTitle("On-device AI (Experimental)")
@@ -305,6 +308,8 @@ private fun CheckFrequency(
     settings: RefreshSettings,
     nextCheckAt: Long,
     closeWatchCount: Int,
+    /** Notifications are off, so the footer says why checks still run. */
+    forWidgetOnly: Boolean,
     onChange: (RefreshSettings) -> Unit,
 ) {
     var pickingTime by rememberSaveable { mutableStateOf(false) }
@@ -340,6 +345,7 @@ private fun CheckFrequency(
     }
 
     val notes = buildList {
+        if (forWidgetOnly) add("Checking so the widget stays up to date.")
         if (settings.smartActive) {
             add(
                 "Smart mode switches to every 15 minutes while a delivery is out for delivery or due within " +
