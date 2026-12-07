@@ -168,13 +168,20 @@ object ScanZones {
      * The zone's name to show after a scan's [time], or null when it isn't needed: when [zone]
      * isn't known, or keeps the same clock as [phone] at that moment (so a UK scan seen on a UK
      * phone has none, but has "BST" on a phone in New York in July). [long] gives the full name
-     * for TalkBack ("British Summer Time"). Where Java has no abbreviation it gives "GMT+08:00".
+     * for TalkBack ("British Summer Time"). Where Java has no abbreviation it gives "GMT+08:00";
+     * one that could mean two clocks ([ambiguous]) becomes "GMT+8".
      */
     fun label(time: LocalDateTime, zone: ZoneId?, phone: ZoneId, locale: Locale = Locale.getDefault(), long: Boolean = false): String? {
         val scan = time.atZone(zone ?: return null)
         if (phone.rules.getOffset(scan.toInstant()) == scan.offset) return null
-        return scan.format(DateTimeFormatter.ofPattern(if (long) "zzzz" else "zzz", locale))
+        if (long) return scan.format(DateTimeFormatter.ofPattern("zzzz", locale))
+        // An abbreviation that means two clocks is worse than none: the gap from GMT instead ("GMT+8").
+        return scan.format(DateTimeFormatter.ofPattern("zzz", locale)).takeIf { it !in ambiguous }
+            ?: scan.format(DateTimeFormatter.ofPattern("O", locale))
     }
+
+    /** "CST" is China's time and US Central; "IST" is India's, Israel's and Ireland's summer time. */
+    private val ambiguous = setOf("CST", "IST")
 
     /** Whether anything in [d] hints that it was scanned outside its carrier's [home] country. */
     private fun crossesBorder(d: Delivery, home: String): Boolean {

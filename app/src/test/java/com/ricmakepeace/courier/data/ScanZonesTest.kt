@@ -143,7 +143,7 @@ class ScanZonesTest {
         assertEquals("Mon 12 Jan · 09:58", Dates.eventDate("2026-01-12 09:58:00", london, london, Locale.UK))
         assertEquals("Mon 12 Jan · 09:58 GMT", Dates.eventDate("2026-01-12 09:58:00", london, newYork, Locale.UK))
         assertEquals("Sun 12 Jul · 09:58 BST", Dates.eventDate("2026-07-12 09:58:00", london, newYork, Locale.UK))
-        assertEquals("Sun 1 Nov · 09:58 CST", Dates.eventDate("2026-11-01 09:58:00", shanghai, london, Locale.UK))
+        assertEquals("Sun 1 Nov · 09:58 GMT+8", Dates.eventDate("2026-11-01 09:58:00", shanghai, london, Locale.UK))
         assertEquals("Sun 12 Jul · 09:58 British Summer Time", Dates.eventDateSpoken("2026-07-12 09:58:00", london, newYork, Locale.UK))
         // No time of day, nothing to label.
         assertEquals("Sun 12 Jul", Dates.eventDate("2026-07-12", london, newYork, Locale.UK))
