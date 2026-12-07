@@ -211,6 +211,49 @@ class DeliveryRepositoryTest {
         assertEquals(0, repo.rateLimitedUntil)
     }
 
+    // A refused API key
+
+    private val rejected = ApiException("Parcel didn't accept the API key.", keyRejected = true)
+
+    @Test fun refusedKeyIsRemembered() {
+        assertFalse(repo.keyRejected)
+        client.failFetch = rejected
+        runCatching { refresh() }
+        assertTrue(repo.keyRejected)
+        assertEquals("no cooldown: opening the app may try again", 0, repo.rateLimitedUntil)
+    }
+
+    @Test fun otherFailuresDontMarkTheKeyRejected() {
+        client.failFetch = ApiException("Parcel server error (500).")
+        runCatching { refresh() }
+        client.failFetch = ApiException("Too many requests.", rateLimited = true)
+        runCatching { refresh() }
+        assertFalse(repo.keyRejected)
+    }
+
+    @Test fun successfulRefreshClearsTheRejection() {
+        client.failFetch = rejected
+        runCatching { refresh() }
+        client.failFetch = null
+        assertNotNull(refresh())
+        assertFalse(repo.keyRejected)
+    }
+
+    @Test fun newKeyClearsTheRejection() = runBlocking {
+        client.failFetch = rejected
+        runCatching { repo.refresh(force = true) }
+        assertTrue(repo.keyRejected)
+        repo.replaceApiKey("key-2")
+        assertFalse(repo.keyRejected)
+    }
+
+    @Test fun signOutClearsTheRejection() = runBlocking {
+        client.failFetch = rejected
+        runCatching { repo.refresh(force = true) }
+        repo.signOut()
+        assertFalse(repo.keyRejected)
+    }
+
     // Notification state follows Parcel's list
 
     @Test fun refreshForgetsMutesForParcelsNoLongerListed() {

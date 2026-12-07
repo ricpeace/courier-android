@@ -34,6 +34,9 @@ sealed interface WidgetModel {
     /** No API key: the widget asks to connect. */
     data object NotConnected : WidgetModel
 
+    /** Parcel refused the saved key: what's on hand may be stale, so the widget says that instead. */
+    data object KeyRejected : WidgetModel
+
     data class Connected(
         /** Every delivery on the way, soonest first; each size shows as many as fit. */
         val active: List<WidgetRow>,
@@ -99,12 +102,15 @@ data class WidgetInput(
     val zone: ZoneId,
     /** The clock time in the user's format (12/24 h). */
     val formatTime: (LocalTime) -> String,
+    /** Parcel refused the saved API key (see [com.ricmakepeace.courier.data.DeliveryRepository.keyRejected]). */
+    val keyRejected: Boolean = false,
 )
 
 object WidgetModels {
 
     fun build(input: WidgetInput): WidgetModel {
         if (!input.connected) return WidgetModel.NotConnected
+        if (input.keyRejected) return WidgetModel.KeyRejected
         val today = Instant.ofEpochMilli(input.nowMillis).atZone(input.zone).toLocalDate()
         val active = Digest.activeInOrder(input.deliveries, today)
         val delivered = input.deliveries.filter { it.status == DeliveryStatus.DELIVERED }

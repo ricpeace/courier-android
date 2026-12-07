@@ -8,6 +8,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.ricmakepeace.courier.data.ApiException
 import com.ricmakepeace.courier.data.DeliveryRepository
 import com.ricmakepeace.courier.data.NotificationRules
 import com.ricmakepeace.courier.data.NotificationSettings
@@ -35,7 +36,8 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         val repo = DeliveryRepository.get(applicationContext)
         val widgetPlaced = CourierWidgets.anyPlaced(applicationContext)
         // Asked again on every run, so a check left queued after the last widget went stops here.
-        if (!checksAreOn(repo.apiKey != null, repo.notificationsEnabled, widgetPlaced)) return Result.success()
+        // A rejected key ends the checks until the app has a working one (see [checksAreOn]): no re-plan here.
+        if (!checksAreOn(repo.apiKey != null, repo.notificationsEnabled, widgetPlaced, repo.keyRejected)) return Result.success()
         if (!widgetPlaced && !Notifier.canNotify(applicationContext)) {
             // Fetching now would update the saved copy without telling anyone, so those
             // changes would never be announced. Wait until notifications are allowed again.
@@ -48,6 +50,7 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             if (!isStopped) enqueueNext(applicationContext, ExistingWorkPolicy.APPEND_OR_REPLACE)
             return Result.success()
         }
+        val wasRejected = repo.keyRejected
         try {
             val result = repo.refresh(force = false, reserve = 6, minAgeMs = 10 * 60_000L)
             if (result != null) {
@@ -59,6 +62,12 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            if (e is ApiException && e.keyRejected) {
+                // No more checks until the key works: the widget says so, and so does one notice.
+                CourierWidgets.updateAll(applicationContext)
+                if (isNewRejection(wasRejected, e)) Notifier.onKeyRejected(applicationContext)
+                return Result.success()
+            }
             // Try again at the next planned check; never hammer the API.
         }
         // Queued behind this run, so it starts counting once this one finishes.
@@ -77,10 +86,14 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         /**
          * The app's rule for whether background checks should be scheduled at all: there's someone
          * to tell (notifications) or something to keep fresh (a widget on a home screen). With
-         * neither, checking would only spend battery and Parcel's quota.
+         * neither, checking would only spend battery and Parcel's quota. Nor would a key Parcel has
+         * refused ([keyRejected]): the app plans checks again once a refresh there succeeds.
          */
-        fun checksAreOn(hasApiKey: Boolean, notificationsEnabled: Boolean, widgetPlaced: Boolean): Boolean =
-            hasApiKey && (notificationsEnabled || widgetPlaced)
+        fun checksAreOn(hasApiKey: Boolean, notificationsEnabled: Boolean, widgetPlaced: Boolean, keyRejected: Boolean = false): Boolean =
+            hasApiKey && !keyRejected && (notificationsEnabled || widgetPlaced)
+
+        /** Say so once per rejection, not on every check: only when the key wasn't already marked. */
+        fun isNewRejection(wasRejected: Boolean, error: ApiException): Boolean = error.keyRejected && !wasRejected
 
         /**
          * Quiet hours as the checks see them. They're a notification setting, and stay saved while
@@ -99,7 +112,7 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             widgetPlaced: Boolean = CourierWidgets.anyPlaced(context),
             repo: DeliveryRepository = DeliveryRepository.get(context),
         ): Boolean = syncing.withLock {
-            val on = checksAreOn(repo.apiKey != null, repo.notificationsEnabled, widgetPlaced)
+            val on = checksAreOn(repo.apiKey != null, repo.notificationsEnabled, widgetPlaced, repo.keyRejected)
             if (on) enqueueNext(context, ExistingWorkPolicy.REPLACE) else cancel(context)
             on
         }

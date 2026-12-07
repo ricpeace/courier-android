@@ -303,13 +303,19 @@ internal constructor(
                 // Only the latest request turns the spinner off.
                 if (generation == refreshGeneration) _state.update { it.copy(refreshing = false) }
                 syncQuotaState()
+                // A refused key switches background checks off and changes the widget.
+                if (repo.keyRejected) {
+                    syncBackgroundWork()
+                    updateWidget()
+                }
             }
         }
     }
 
     private fun showResult(result: RefreshResult) {
         _state.update { it.copy(deliveries = result.current, cacheLoaded = true, lastUpdated = repo.lastUpdated) }
-        syncBackgroundWork() // fresh data can change the smart-mode plan
+        Notifier.cancelKeyRejected(getApplication()) // a success clears any "key rejected" mark
+        syncBackgroundWork() // fresh data can change the smart-mode plan (and resumes checks after a rejection)
         syncLiveUpdates() // e.g. remove the live card once you've seen it's delivered
         updateWidget()
     }
@@ -344,6 +350,7 @@ internal constructor(
         viewModelScope.launch {
             refreshJob?.cancelAndJoin() // a refresh with the old key must not land afterwards
             val changed = repo.replaceApiKey(key)
+            if (changed) Notifier.cancelKeyRejected(getApplication())
             _state.update {
                 if (changed) it.copy(hasKey = keySaved, deliveries = emptyList(), cacheLoaded = true, lastUpdated = 0)
                 else it.copy(hasKey = keySaved)

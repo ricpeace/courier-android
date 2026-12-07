@@ -45,12 +45,14 @@ object Notifier {
     private const val CH_PROBLEMS = "problems"
     private const val CH_OTHER = "other_updates"
     private const val CH_LIVE = "live_delivery"
+    private const val CH_CONNECTION = "parcel_connection"
     private const val OLD_CHANNEL = "delivery_updates" // first version
 
     private const val GROUP = "deliveries"
     private const val TAG_ALERT = "alert"
     private const val TAG_LIVE = "live"
     private const val TAG_SUMMARY = "summary"
+    private const val TAG_CONNECTION = "connection"
     private const val EXTRA_ID = "courier.delivery_id"
     private const val BRAND = 0xFF2F6BFF.toInt()
     private const val ALERT_TIMEOUT_WITH_LIVE_MS = 30 * 60_000L
@@ -94,9 +96,34 @@ object Notifier {
                     .apply { description = "Shipping progress, scans and new delivery dates. Silent, phone only." },
                 NotificationChannel(CH_LIVE, "Live delivery", NotificationManager.IMPORTANCE_LOW)
                     .apply { description = "The live card while a parcel is out for delivery." },
+                NotificationChannel(CH_CONNECTION, "Connection to Parcel", NotificationManager.IMPORTANCE_DEFAULT)
+                    .apply { description = "When Parcel stops accepting your API key. Phone only." },
             ),
         )
     }
+
+    /**
+     * Tells the user Parcel refused the API key, if notifications are on and allowed. Called once
+     * per rejection (see [RefreshWorker.isNewRejection]); [cancelKeyRejected] removes it again.
+     */
+    fun onKeyRejected(context: Context) {
+        if (!DeliveryRepository.get(context).notificationsEnabled || !canNotify(context)) return
+        ensureChannels(context)
+        val notification = NotificationCompat.Builder(context, CH_CONNECTION)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(BRAND)
+            .setContentTitle("Courier can't check your deliveries")
+            .setContentText("Parcel didn't accept the API key. Open Courier to check it.")
+            .setCategory(NotificationCompat.CATEGORY_ERROR)
+            .setContentIntent(openIntent(context, null))
+            .setAutoCancel(true)
+            .setLocalOnly(true)
+            .build()
+        NotificationManagerCompat.from(context).safeNotify(context, 0, TAG_CONNECTION, notification)
+    }
+
+    /** The key works again (or was replaced, or removed): the notice no longer applies. */
+    fun cancelKeyRejected(context: Context) = NotificationManagerCompat.from(context).cancel(TAG_CONNECTION, 0)
 
     /** After a background check: alert on what changed, then bring the live cards up to date. */
     suspend fun onRefreshed(context: Context, previous: List<Delivery>?, current: List<Delivery>) =

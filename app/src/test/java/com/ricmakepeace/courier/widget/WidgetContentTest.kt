@@ -186,6 +186,15 @@ class WidgetContentTest {
         }
     }
 
+    @Test fun rejectedKeySaysSoAtEverySize() {
+        for (size in WidgetSizes.ALL) {
+            render(size, WidgetModel.KeyRejected) {
+                shows("Parcel rejected the API key")
+                hides("Deliveries")
+            }
+        }
+    }
+
     @Test fun nothingOnTheWayShowsTheLastDelivered() {
         val model = (preview() as WidgetModel.Connected).copy(active = emptyList(), digest = null)
         render(WidgetSizes.LARGE_4, model) {

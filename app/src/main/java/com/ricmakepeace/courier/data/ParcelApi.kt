@@ -8,7 +8,12 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
-class ApiException(message: String, val rateLimited: Boolean = false) : Exception(message)
+class ApiException(
+    message: String,
+    val rateLimited: Boolean = false,
+    /** Parcel refused the API key itself (401/403): revoked, mistyped or Premium lapsed. */
+    val keyRejected: Boolean = false,
+) : Exception(message)
 
 /** The calls the app makes to Parcel; an interface so tests can stand in for the network. */
 interface ParcelClient {
@@ -86,6 +91,7 @@ object ParcelApi : ParcelClient {
                 )
                 code == 401 || code == 403 -> throw ApiException(
                     errorMessageFrom(text) ?: "Parcel didn't accept the API key. Check it in Settings.",
+                    keyRejected = true,
                 )
                 code !in 200..299 -> throw ApiException(errorMessageFrom(text) ?: "Parcel server error ($code).")
             }

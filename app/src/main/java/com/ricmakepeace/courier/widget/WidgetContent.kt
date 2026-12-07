@@ -132,6 +132,7 @@ internal fun WidgetContent(model: WidgetModel, fontScale: Float = 1f) {
             .padding(layout.padding.dp),
     ) {
         when {
+            model is WidgetModel.KeyRejected -> Message("Parcel rejected the API key", "Open Courier to check it", layout)
             model !is WidgetModel.Connected -> Message("Connect Courier to Parcel", "Open Courier to add your API key", layout)
             layout.large -> LargeLayout(model, layout)
             layout.medium -> MediumLayout(model, layout)

@@ -72,6 +72,13 @@ class DeliveryRepository internal constructor(
      */
     val rateLimitedUntil: Long get() = prefs.getLong(KEY_RATE_LIMITED_UNTIL, 0)
 
+    /**
+     * Parcel refused the API key (revoked, or Premium lapsed). While set, background checks stay
+     * off: they would only fail again, and each failed call still counts against the hourly limit.
+     * Cleared by a successful refresh, a different key or signing out; opening the app still tries.
+     */
+    val keyRejected: Boolean get() = prefs.getBoolean(KEY_KEY_REJECTED, false)
+
     var refreshSettings: RefreshSettings
         get() = RefreshSettings(
             interval = RefreshInterval.entries.firstOrNull { it.name == prefs.getString(KEY_INTERVAL, null) }
@@ -195,6 +202,7 @@ class DeliveryRepository internal constructor(
                     client.fetchDeliveriesJson(key)
                 } catch (e: ApiException) {
                     if (e.rateLimited) prefs.edit { putLong(KEY_RATE_LIMITED_UNTIL, clock.nowMillis() + RATE_LIMIT_COOLDOWN) }
+                    if (e.keyRejected) prefs.edit { putBoolean(KEY_KEY_REJECTED, true) }
                     throw e
                 }
                 val current = parseDeliveries(json)
@@ -202,7 +210,7 @@ class DeliveryRepository internal constructor(
                 // A failed write could leave anything in the file, so the next read goes back to it.
                 setSaved(if (written.isSuccess) Saved(current) else null)
                 written.getOrThrow()
-                prefs.edit { putLong(KEY_LAST_UPDATED, clock.nowMillis()) }
+                prefs.edit { putLong(KEY_LAST_UPDATED, clock.nowMillis()); remove(KEY_KEY_REJECTED) }
                 // Forget mutes and dismissed live cards for parcels that have left Parcel's list.
                 pruneNotificationState(current.mapTo(HashSet()) { it.id })
                 RefreshResult(previous, current)
@@ -228,8 +236,8 @@ class DeliveryRepository internal constructor(
         deliveriesFile.delete()
         // Read again next time rather than assume the delete worked.
         setSaved(null)
-        // A different key has its own budget, so a cooldown for the old one doesn't apply.
-        prefs.edit { remove(KEY_LAST_UPDATED); remove(KEY_LAST_ATTEMPT); remove(KEY_RATE_LIMITED_UNTIL) }
+        // A different key has its own budget and standing, so the old one's cooldown and rejection don't apply.
+        prefs.edit { remove(KEY_LAST_UPDATED); remove(KEY_LAST_ATTEMPT); remove(KEY_RATE_LIMITED_UNTIL); remove(KEY_KEY_REJECTED) }
     }
 
     /** Serialised with [refresh], [replaceApiKey] and [signOut], so the quota check and its record can't interleave. */
@@ -296,6 +304,7 @@ class DeliveryRepository internal constructor(
         private const val KEY_LAST_UPDATED = "last_updated"
         private const val KEY_LAST_ATTEMPT = "last_attempt"
         private const val KEY_RATE_LIMITED_UNTIL = "rate_limited_until"
+        private const val KEY_KEY_REJECTED = "key_rejected"
         private const val KEY_READS = "read_times"
         private const val KEY_ADDS = "add_times"
         private const val KEY_INTERVAL = "refresh_interval"

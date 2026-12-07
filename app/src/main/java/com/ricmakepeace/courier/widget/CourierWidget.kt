@@ -224,6 +224,7 @@ internal object WidgetData {
         return WidgetModels.build(
             WidgetInput(
                 connected = connected,
+                keyRejected = repo.keyRejected,
                 deliveries = deliveries,
                 shortTexts = shortTexts,
                 digest = digest,

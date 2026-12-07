@@ -56,9 +56,11 @@ class WidgetModelTest {
         shortTexts: Map<String, String> = emptyMap(),
         digest: SavedDigest? = null,
         connected: Boolean = true,
+        keyRejected: Boolean = false,
         lastUpdated: Long = millis(now.minusMinutes(0)),
     ) = WidgetInput(
         connected = connected,
+        keyRejected = keyRejected,
         deliveries = deliveries,
         shortTexts = shortTexts,
         digest = digest,
@@ -79,6 +81,12 @@ class WidgetModelTest {
 
     @Test fun notConnected() {
         assertEquals(WidgetModel.NotConnected, WidgetModels.build(input(listOf(shoes), connected = false)))
+    }
+
+    @Test fun rejectedKeyShowsItsOwnState() {
+        assertEquals(WidgetModel.KeyRejected, WidgetModels.build(input(listOf(shoes), keyRejected = true)))
+        // Without a key there's nothing to reject: the widget asks to connect.
+        assertEquals(WidgetModel.NotConnected, WidgetModels.build(input(listOf(shoes), connected = false, keyRejected = true)))
     }
 
     @Test fun activeSoonestFirstUndatedLastDeliveredLeftOut() {
