@@ -24,8 +24,10 @@ import com.ricmakepeace.courier.data.AlertKind
 import com.ricmakepeace.courier.data.DateParse
 import com.ricmakepeace.courier.data.Delivery
 import com.ricmakepeace.courier.data.DeliveryRepository
+import com.ricmakepeace.courier.data.MorningSummary
 import com.ricmakepeace.courier.data.NotificationRules
 import com.ricmakepeace.courier.data.TrackingLinks
+import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -38,7 +40,8 @@ import kotlinx.coroutines.withContext
  * - alerts on changes, filtered by the user's "Notify me about" choice, on three channels so
  *   sounds can be tuned per type; only key moments and problems are sent to the watch;
  * - a Live Update (status-bar chip, lock screen, journey bar) while a parcel is out for delivery;
- * - a summary when several alerts are showing; silent alerts during quiet hours.
+ * - a summary when several alerts are showing; silent alerts during quiet hours;
+ * - each morning, a silent list of the parcels due that day ([MorningSummary]).
  */
 object Notifier {
     private const val CH_KEY = "key_moments"
@@ -47,6 +50,9 @@ object Notifier {
     private const val CH_LIVE = "live_delivery"
     private const val CH_CONNECTION = "parcel_connection"
     private const val OLD_CHANNEL = "delivery_updates" // first version
+    private const val CH_DUE = "due_today"
+    /** Its own tag and no group: it isn't a change, so it stays out of the alerts' summary. */
+    private const val TAG_DUE = "due_today"
 
     private const val GROUP = "deliveries"
     private const val TAG_ALERT = "alert"
@@ -98,6 +104,8 @@ object Notifier {
                     .apply { description = "The live card while a parcel is out for delivery." },
                 NotificationChannel(CH_CONNECTION, "Connection to Parcel", NotificationManager.IMPORTANCE_DEFAULT)
                     .apply { description = "When Parcel stops accepting your API key. Phone only." },
+                NotificationChannel(CH_DUE, "Due today", NotificationManager.IMPORTANCE_LOW)
+                    .apply { description = "Each morning, the parcels expected that day. Silent, phone only." },
             ),
         )
     }
@@ -287,6 +295,49 @@ object Notifier {
             .setContentIntent(openIntent(context, null))
             .build()
         NotificationManagerCompat.from(context).safeNotify(context, 0, TAG_SUMMARY, summary)
+    }
+
+    /**
+     * After a background check: the morning's "due today" summary, when [MorningSummary.isDue]. The
+     * day counts as done even when nothing is due, so a parcel going out at 10:00 gets its own alert
+     * rather than a late summary.
+     */
+    suspend fun postMorningSummaryIfDue(context: Context) = withContext(Dispatchers.Default) {
+        val repo = DeliveryRepository.get(context)
+        val now = LocalDateTime.now()
+        if (!MorningSummary.isDue(now, repo.notificationSettings, repo.morningSummaryDay)) return@withContext
+        // Not marked as done while blocked: allowing notifications later this morning still brings it.
+        if (!repo.notificationsEnabled || !canNotify(context)) return@withContext
+        repo.morningSummaryDay = now.toLocalDate()
+        postMorningSummary(context, repo.cachedDeliveries().orEmpty(), repo.mutedDeliveries)
+    }
+
+    /** Posts the "due today" summary for [deliveries] now, whatever the time; nothing when nothing's due. */
+    fun postMorningSummary(context: Context, deliveries: List<Delivery>, muted: Set<String>) {
+        if (!canNotify(context)) return
+        ensureChannels(context)
+        val now = LocalDateTime.now()
+        val today = now.toLocalDate()
+        val due = MorningSummary.dueToday(deliveries, muted, today)
+        val text = MorningSummary.text(due, today, DateFormat.is24HourFormat(context)) ?: return
+        val only = due.singleOrNull()
+        val builder = NotificationCompat.Builder(context, CH_DUE)
+            .setColor(only?.status?.colorArgb ?: BRAND)
+            .setContentTitle(text.title)
+            .setContentText(text.line)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            // The delivery when there's one, the list when there are several.
+            .setContentIntent(openIntent(context, only))
+            .setAutoCancel(true)
+            .setLocalOnly(true) // only key moments and problems reach the watch
+            .setSilent(true)
+            // About today only: gone at midnight if it's still there.
+            .setTimeoutAfter(Duration.between(now, today.plusDays(1).atStartOfDay()).toMillis())
+        if (only != null) builder.setSmallIcon(StatusIcons.forStatus(only.status)) else builder.setSmallIcon(R.drawable.ic_notification)
+        if (text.lines.isNotEmpty()) {
+            builder.setStyle(NotificationCompat.InboxStyle().also { inbox -> text.lines.forEach { inbox.addLine(it) } })
+        }
+        NotificationManagerCompat.from(context).safeNotify(context, 0, TAG_DUE, builder.build())
     }
 
     /** Lets [syncLiveUpdatesNow] find each live card's delivery. */

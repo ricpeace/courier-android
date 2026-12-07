@@ -8,6 +8,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.time.LocalDate
 
 /** A saved copy of Parcel's list; null when the file is missing or unreadable. Call off the main thread. */
 internal fun readDeliveriesFile(file: File): List<Delivery>? =
@@ -100,6 +101,7 @@ class DeliveryRepository internal constructor(
             quietHours = prefs.getBoolean(KEY_QUIET, false),
             quietStart = prefs.getInt(KEY_QUIET_START, 22 * 60),
             quietEnd = prefs.getInt(KEY_QUIET_END, 7 * 60),
+            morningSummary = prefs.getBoolean(KEY_MORNING_SUMMARY, true),
         )
         set(value) = prefs.edit {
             putString(KEY_NOTIFY_LEVEL, value.level.name)
@@ -107,6 +109,7 @@ class DeliveryRepository internal constructor(
             putBoolean(KEY_QUIET, value.quietHours)
             putInt(KEY_QUIET_START, value.quietStart)
             putInt(KEY_QUIET_END, value.quietEnd)
+            putBoolean(KEY_MORNING_SUMMARY, value.morningSummary)
         }
 
     /** Deliveries the user muted from a notification or the detail screen. */
@@ -144,6 +147,14 @@ class DeliveryRepository internal constructor(
     var nextCheckAt: Long
         get() = prefs.getLong(KEY_NEXT_CHECK, 0)
         set(value) = prefs.edit { putLong(KEY_NEXT_CHECK, value) }
+
+    /**
+     * The last day the morning summary was done (posted, or nothing was due), so it comes once a
+     * day however many checks run in the morning. See [MorningSummary].
+     */
+    var morningSummaryDay: LocalDate?
+        get() = prefs.getString(KEY_MORNING_SUMMARY_DAY, null)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        set(value) = prefs.edit { if (value == null) remove(KEY_MORNING_SUMMARY_DAY) else putString(KEY_MORNING_SUMMARY_DAY, value.toString()) }
 
     fun readsUsedThisHour(): Int = recent(KEY_READS, HOUR).size
 
@@ -319,6 +330,8 @@ class DeliveryRepository internal constructor(
         private const val KEY_MUTED = "muted_deliveries"
         private const val KEY_LIVE_DISMISSED = "live_dismissed"
         private const val KEY_ON_DEVICE_AI = "on_device_ai"
+        private const val KEY_MORNING_SUMMARY = "morning_summary"
+        private const val KEY_MORNING_SUMMARY_DAY = "morning_summary_day"
 
         @Volatile private var instance: DeliveryRepository? = null
 

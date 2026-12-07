@@ -10,6 +10,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.ricmakepeace.courier.data.ApiException
 import com.ricmakepeace.courier.data.DeliveryRepository
+import com.ricmakepeace.courier.data.MorningSummary
 import com.ricmakepeace.courier.data.NotificationRules
 import com.ricmakepeace.courier.data.NotificationSettings
 import com.ricmakepeace.courier.data.RefreshPlanner
@@ -59,6 +60,9 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                 // Announces nothing while notifications are switched off or blocked by Android.
                 Notifier.onRefreshed(applicationContext, result.previous, result.current)
             }
+            // From what was just fetched, or the saved list when this run didn't need to fetch. Not
+            // after a failed fetch: the next check before noon tries again with fresh data.
+            Notifier.postMorningSummaryIfDue(applicationContext)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -132,7 +136,9 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             val last = local(maxOf(repo.lastUpdated, repo.lastAttempt))
             // Never wake inside Parcel's "too many requests" cooldown.
             val cooldown = local(repo.rateLimitedUntil)
-            val planned = RefreshPlanner.nextCheckAt(repo.refreshSettings, repo.cachedDeliveries().orEmpty(), last, now, cooldown)
+            // A check at the morning summary's time, which needs notifications (checks only for the widget don't).
+            val morning = MorningSummary.nextAt(now, repo.notificationSettings).takeIf { repo.notificationsEnabled }
+            val planned = RefreshPlanner.nextCheckAt(repo.refreshSettings, repo.cachedDeliveries().orEmpty(), last, now, cooldown, morning)
                 .coerceAtLeast(now.plus(MIN_GAP))
             val quiet = quietHoursForChecks(repo.notificationSettings, repo.notificationsEnabled)
             val next = NotificationRules.outsideQuietHours(planned, quiet)

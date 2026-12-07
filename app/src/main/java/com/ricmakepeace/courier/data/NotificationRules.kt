@@ -21,6 +21,8 @@ data class NotificationSettings(
     /** Minutes after midnight. */
     val quietStart: Int = 22 * 60,
     val quietEnd: Int = 7 * 60,
+    /** The "due today" notification each morning ([MorningSummary]). */
+    val morningSummary: Boolean = true,
 )
 
 /** Decides which notification channel an alert goes to, and whether it reaches the watch. */

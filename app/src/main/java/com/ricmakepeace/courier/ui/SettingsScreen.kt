@@ -57,6 +57,7 @@ import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.ui.platform.LocalContext
 import com.ricmakepeace.courier.data.Dates
 import com.ricmakepeace.courier.data.DeliveryRepository
+import com.ricmakepeace.courier.data.MorningSummary
 import com.ricmakepeace.courier.data.NotificationSettings
 import com.ricmakepeace.courier.data.NotifyLevel
 import com.ricmakepeace.courier.data.RefreshInterval
@@ -415,6 +416,7 @@ private fun NotificationOptions(s: NotificationSettings, onChange: (Notification
         if (liveSupported) add("live")
         add("quiet")
         if (s.quietHours) { add("start"); add("end") }
+        add("summary")
     }
     Spacer(Modifier.height(16.dp))
     rows.forEachIndexed { i, row ->
@@ -451,6 +453,17 @@ private fun NotificationOptions(s: NotificationSettings, onChange: (Notification
                     supporting = "No background checks or alerts; catches up when they end",
                     checked = s.quietHours,
                     onCheckedChange = { onChange(s.copy(quietHours = it)) },
+                )
+            }
+            "summary" -> {
+                SwitchListRow(
+                    index = i,
+                    count = rows.size,
+                    headline = "Morning summary",
+                    // Its time follows quiet hours, so it sits with them and says which time applies.
+                    supporting = MorningSummary.settingText(s, DateFormat.is24HourFormat(context)),
+                    checked = s.morningSummary,
+                    onCheckedChange = { onChange(s.copy(morningSummary = it)) },
                 )
             }
             else -> {

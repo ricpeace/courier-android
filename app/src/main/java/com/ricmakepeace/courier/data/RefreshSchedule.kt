@@ -74,6 +74,8 @@ object RefreshPlanner {
      * or the background and whether or not it worked: a manual refresh pushes the next background
      * check back, and a failing check waits for the normal gap instead of retrying straight away.
      * Nothing is planned before [notBefore] (Parcel's "too many requests" cooldown), smart mode included.
+     * Nor after [notAfter] when it's set: the morning summary's time ([MorningSummary.nextAt]), so a
+     * check is there to post it. That's one extra check a day at most, and it still keeps to the cooldown.
      */
     fun nextCheckAt(
         settings: RefreshSettings,
@@ -81,8 +83,9 @@ object RefreshPlanner {
         lastChecked: LocalDateTime?,
         now: LocalDateTime,
         notBefore: LocalDateTime? = null,
+        notAfter: LocalDateTime? = null,
     ): LocalDateTime {
-        val planned = plan(settings, deliveries, lastChecked, now)
+        val planned = plan(settings, deliveries, lastChecked, now).let { if (notAfter != null && notAfter < it) notAfter else it }
         return if (notBefore != null && notBefore > planned) notBefore else planned
     }
 
