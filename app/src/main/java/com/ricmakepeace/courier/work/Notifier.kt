@@ -22,10 +22,8 @@ import com.ricmakepeace.courier.R
 import com.ricmakepeace.courier.data.Alert
 import com.ricmakepeace.courier.data.AlertKind
 import com.ricmakepeace.courier.data.DateParse
-import com.ricmakepeace.courier.data.Dates
 import com.ricmakepeace.courier.data.Delivery
 import com.ricmakepeace.courier.data.DeliveryRepository
-import com.ricmakepeace.courier.data.DeliveryStatus
 import com.ricmakepeace.courier.data.NotificationRules
 import com.ricmakepeace.courier.data.TrackingLinks
 import java.time.LocalDate
@@ -93,7 +91,7 @@ object Notifier {
                 NotificationChannel(CH_PROBLEMS, "Problems", NotificationManager.IMPORTANCE_HIGH)
                     .apply { description = "Failed delivery attempts and parcels that need attention. Also sent to your watch." },
                 NotificationChannel(CH_OTHER, "Other updates", NotificationManager.IMPORTANCE_LOW)
-                    .apply { description = "Shipping progress and scans. Silent, phone only." },
+                    .apply { description = "Shipping progress, scans and new delivery dates. Silent, phone only." },
                 NotificationChannel(CH_LIVE, "Live delivery", NotificationManager.IMPORTANCE_LOW)
                     .apply { description = "The live card while a parcel is out for delivery." },
             ),
@@ -114,7 +112,7 @@ object Notifier {
             val carriers = repo.cachedCarrierNames()
             for (alert in NotificationRules.alerts(previous, current, settings.level, repo.mutedDeliveries)) {
                 val hasLive = alert.delivery.id in live
-                if (hasLive && alert.kind == AlertKind.MINOR) continue // the live card already shows it
+                if (hasLive && NotificationRules.liveCardCovers(alert)) continue // the live card already shows it
                 postAlert(context, alert, carriers[alert.delivery.carrierCode], quiet, hasLive)
             }
             updateSummary(context)
@@ -155,26 +153,21 @@ object Notifier {
         val d = alert.delivery
         val is24 = DateFormat.is24HourFormat(context)
         val today = LocalDate.now()
-        val details = listOfNotNull(
-            d.latestEvent?.let { e -> listOfNotNull(e.text.takeIf { it.isNotBlank() }, e.location).joinToString(" · ") }
-                ?.takeIf { it.isNotBlank() },
-            Dates.expectedText(d)?.takeIf { d.status != DeliveryStatus.DELIVERED },
-        ).joinToString("\n")
         val channel = when (alert.kind) {
             AlertKind.KEY -> CH_KEY
             AlertKind.PROBLEM -> CH_PROBLEMS
             AlertKind.MINOR -> CH_OTHER
         }
         // Short first line for the watch and the collapsed view; the scan and estimate when expanded.
-        val headline = NotificationRules.headline(d, today, is24)
-        // Expanded, the update shows below: don't give a window it already states twice.
-        val bigHeadline = if (NotificationRules.timeToday(d, today)?.inLatestUpdate == true) d.status.label else headline
+        val text = NotificationRules.alertText(alert, today, is24)
+        // A moved date isn't a scan: it happened about now, and it's the news, not a buzz to tidy away.
+        val dateMoved = alert.dateMovedFrom != null
         val builder = NotificationCompat.Builder(context, channel)
             .setSmallIcon(StatusIcons.forStatus(d.status))
             .setColor(d.status.colorArgb)
             .setContentTitle(d.description)
-            .setContentText(headline)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(listOf(bigHeadline, details).filter { it.isNotBlank() }.joinToString("\n")))
+            .setContentText(text.line)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text.expanded))
             .setSubText(carrierName)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
             .setContentIntent(openIntent(context, d))
@@ -184,9 +177,9 @@ object Notifier {
             .setSilent(quiet)
             .addAction(0, "Mute this delivery", actionIntent(context, NotificationActionReceiver.ACTION_MUTE, d))
             .addExtras(idExtras(d))
-        eventMillis(d)?.let { builder.setWhen(it).setShowWhen(true) }
+        if (!dateMoved) eventMillis(d)?.let { builder.setWhen(it).setShowWhen(true) }
         // The live card stays up; the alert is just the buzz, so let it tidy itself away.
-        if (hasLive) builder.setTimeoutAfter(ALERT_TIMEOUT_WITH_LIVE_MS)
+        if (hasLive && !dateMoved) builder.setTimeoutAfter(ALERT_TIMEOUT_WITH_LIVE_MS)
         NotificationManagerCompat.from(context).safeNotify(context, d.id.hashCode(), TAG_ALERT, builder.build())
     }
 

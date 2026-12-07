@@ -9,7 +9,7 @@ import java.util.Locale
 
 enum class NotifyLevel(val label: String, val detail: String) {
     ALL("Every tracking update", "Each scan the carrier records"),
-    STATUS("Status changes", "Shipped, out for delivery, delivered, problems"),
+    STATUS("Status changes", "Shipped, out for delivery, delivered, problems, new delivery date"),
     KEY("Key moments only", "Out for delivery, delivered, ready for pickup, problems"),
 }
 
@@ -26,7 +26,14 @@ data class NotificationSettings(
 /** Decides which notification channel an alert goes to, and whether it reaches the watch. */
 enum class AlertKind { KEY, PROBLEM, MINOR }
 
-data class Alert(val delivery: Delivery, val kind: AlertKind)
+/**
+ * [dateMovedFrom] is the day it was expected before, set only when the expected day moving is the
+ * alert's whole reason: the notification then says so instead of giving the status.
+ */
+data class Alert(val delivery: Delivery, val kind: AlertKind, val dateMovedFrom: LocalDate? = null)
+
+/** An alert's words: [line] for the collapsed view and the watch, [expanded] when it's opened out. */
+data class AlertText(val line: String, val expanded: String)
 
 object NotificationRules {
     private val KEY_STATUSES = setOf(
@@ -41,19 +48,42 @@ object NotificationRules {
     fun alertFor(old: Delivery, new: Delivery, level: NotifyLevel): Alert? {
         val statusChanged = old.status != new.status
         val newEvent = new.latestEvent != null && new.latestEvent != old.latestEvent
-        if (!statusChanged && !newEvent) return null
-        val kind = when {
-            statusChanged && new.status in PROBLEM_STATUSES -> AlertKind.PROBLEM
-            statusChanged && new.status in KEY_STATUSES -> AlertKind.KEY
-            else -> AlertKind.MINOR
+        if (statusChanged || newEvent) {
+            val kind = when {
+                statusChanged && new.status in PROBLEM_STATUSES -> AlertKind.PROBLEM
+                statusChanged && new.status in KEY_STATUSES -> AlertKind.KEY
+                else -> AlertKind.MINOR
+            }
+            val wanted = when (level) {
+                NotifyLevel.ALL -> true
+                NotifyLevel.STATUS -> statusChanged
+                NotifyLevel.KEY -> kind != AlertKind.MINOR
+            }
+            if (wanted) return Alert(new, kind)
         }
-        val wanted = when (level) {
-            NotifyLevel.ALL -> true
-            NotifyLevel.STATUS -> statusChanged
-            NotifyLevel.KEY -> kind != AlertKind.MINOR
-        }
-        return if (wanted) Alert(new, kind) else null
+        // Nothing above to tell: a moved date is still news (Tuesday became Thursday, often with no
+        // scan at all), though not a key moment.
+        if (level == NotifyLevel.KEY) return null
+        return expectedDayMovedFrom(old, new)?.let { Alert(new, AlertKind.MINOR, dateMovedFrom = it) }
     }
+
+    /**
+     * The day [old] was expected, when [new] is expected on a different one. Null for a new time on
+     * the same day (carriers adjust windows often: too noisy), for a date appearing or going, and
+     * once it's delivered.
+     */
+    private fun expectedDayMovedFrom(old: Delivery, new: Delivery): LocalDate? {
+        if (new.status == DeliveryStatus.DELIVERED) return null
+        val was = old.expectedStart?.dateTime?.toLocalDate() ?: return null
+        val now = new.expectedStart?.dateTime?.toLocalDate() ?: return null
+        return was.takeIf { it != now }
+    }
+
+    /**
+     * The live card makes a minor alert for the same parcel redundant. Not a moved date, though: the
+     * card only shows a time for today, so "not today after all" would otherwise go unsaid.
+     */
+    fun liveCardCovers(alert: Alert): Boolean = alert.kind == AlertKind.MINOR && alert.dateMovedFrom == null
 
     /** Changes worth telling the user about. New deliveries were added by the user, so they're skipped. */
     fun alerts(previous: List<Delivery>, current: List<Delivery>, level: NotifyLevel, muted: Set<String>): List<Alert> {
@@ -189,6 +219,31 @@ object NotificationRules {
     /** First line on the phone and watch: "Out for delivery · 2–4pm". */
     fun headline(d: Delivery, today: LocalDate, is24Hour: Boolean): String =
         listOfNotNull(d.status.label, expectedShort(d, today, is24Hour)).joinToString(" · ")
+
+    /**
+     * What an alert says. Usually the [headline], then the latest update and the estimate when
+     * expanded. For a moved date ([Alert.dateMovedFrom]): "Now expected Thu 10 Dec", and expanded,
+     * that with any time, "Was Tue 8 Dec" and the latest update.
+     */
+    fun alertText(alert: Alert, today: LocalDate, is24Hour: Boolean): AlertText {
+        val d = alert.delivery
+        val update = d.latestEvent
+            ?.let { e -> listOfNotNull(e.text.takeIf { it.isNotBlank() }, e.location).joinToString(" · ") }
+            ?.takeIf { it.isNotBlank() }
+        val expected = Dates.expectedText(d, today)?.takeIf { d.status != DeliveryStatus.DELIVERED }
+        val newDay = d.expectedStart?.dateTime?.toLocalDate()
+        if (alert.dateMovedFrom != null && newDay != null) {
+            val line = "Now expected ${Dates.dayName(newDay, today)}"
+            // The full estimate (time, or a range of days) takes the first line's place, so the date is said once.
+            val full = expected?.let { "Now " + it.replaceFirstChar(Char::lowercase) } ?: line
+            val was = "Was ${Dates.dayName(alert.dateMovedFrom, today)}"
+            return AlertText(line, listOfNotNull(full, was, update).joinToString("\n"))
+        }
+        val line = headline(d, today, is24Hour)
+        // Expanded, the update shows below: don't give a window it already states twice.
+        val first = if (timeToday(d, today)?.inLatestUpdate == true) d.status.label else line
+        return AlertText(line, listOfNotNull(first, update, expected).joinToString("\n"))
+    }
 
     /** Status-bar chip for [time] ([timeToday]): Android shows up to about 7 characters. */
     fun chipText(time: TimeToday?, is24Hour: Boolean): String {

@@ -101,17 +101,21 @@ object Dates {
         }
     }
 
-    private fun dayName(date: LocalDate): String = when (ChronoUnit.DAYS.between(LocalDate.now(), date)) {
+    /** A day as [expectedText] words it: "today", "tomorrow", else "Thu 10 Dec". */
+    fun dayName(date: LocalDate, today: LocalDate): String = when (ChronoUnit.DAYS.between(today, date)) {
         0L -> "today"
         1L -> "tomorrow"
         else -> date.format(dayFormat)
     }
 
-    fun expectedText(d: Delivery): String? {
+    fun expectedText(d: Delivery): String? = expectedText(d, LocalDate.now())
+
+    /** As [expectedText], counting from [today]. */
+    fun expectedText(d: Delivery, today: LocalDate): String? {
         val start = d.expectedStart ?: return d.dateExpected?.let { "Expected $it" }
         val end = d.expectedEnd
         val startDay = start.dateTime.toLocalDate()
-        val day = dayName(startDay)
+        val day = dayName(startDay, today)
         return when {
             end != null && end.dateTime.toLocalDate() != startDay ->
                 "Expected ${start.dateTime.format(dayFormat)} – ${end.dateTime.format(dayFormat)}"

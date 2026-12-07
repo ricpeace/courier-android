@@ -67,6 +67,120 @@ class NotificationRulesTest {
         assertEquals(listOf("rm|1"), alerts.map { it.delivery.id })
     }
 
+    // --- Expected date moved ----------------------------------------------------------------
+
+    private fun transit(expected: String?, expectedEnd: String? = null, event: String? = "Left depot") =
+        d(DeliveryStatus.IN_TRANSIT, event, expected, expectedEnd)
+
+    private fun text(alert: Alert?) = NotificationRules.alertText(alert!!, today, is24Hour = true)
+
+    @Test
+    fun aLaterDayIsAMinorAlertThatSaysSo() {
+        val alert = NotificationRules.alertFor(transit("2026-11-12"), transit("2026-11-14"), NotifyLevel.STATUS)
+        assertEquals(AlertKind.MINOR, alert?.kind)
+        assertEquals(LocalDate.parse("2026-11-12"), alert?.dateMovedFrom)
+        assertEquals("Now expected Sat 14 Nov", text(alert).line)
+        assertEquals("Now expected Sat 14 Nov\nWas Thu 12 Nov\nLeft depot", text(alert).expanded)
+    }
+
+    @Test
+    fun anEarlierDayCountsToo() {
+        val alert = NotificationRules.alertFor(transit("2026-11-14"), transit("2026-11-11"), NotifyLevel.STATUS)
+        assertEquals(AlertKind.MINOR, alert?.kind)
+        assertEquals("Now expected tomorrow", text(alert).line)
+        assertEquals("Now expected tomorrow\nWas Sat 14 Nov\nLeft depot", text(alert).expanded)
+    }
+
+    @Test
+    fun aMovedDateWithATimeGivesTheTimeOnceWhenExpanded() {
+        val old = transit("2026-11-12 14:00:00", "2026-11-12 16:00:00")
+        val new = transit("2026-11-14 09:00:00", "2026-11-14 11:00:00", event = null)
+        val words = text(NotificationRules.alertFor(old, new, NotifyLevel.ALL))
+        assertEquals("Now expected Sat 14 Nov", words.line)
+        val lines = words.expanded.lines()
+        assertEquals(2, lines.size)
+        assertTrue(lines[0].startsWith("Now expected Sat 14 Nov, "))
+        assertEquals("Was Thu 12 Nov", lines[1])
+    }
+
+    @Test
+    fun aNewWindowOnTheSameDayIsNotAnAlert() {
+        val old = transit("2026-11-12 14:00:00", "2026-11-12 16:00:00")
+        val new = transit("2026-11-12 09:00:00", "2026-11-12 11:00:00")
+        assertNull(NotificationRules.alertFor(old, new, NotifyLevel.ALL))
+        // Nor a time arriving for a day already known.
+        assertNull(NotificationRules.alertFor(transit("2026-11-12"), new, NotifyLevel.ALL))
+    }
+
+    @Test
+    fun aDateAppearingOrGoingIsNotAnAlert() {
+        assertNull(NotificationRules.alertFor(transit(null), transit("2026-11-12"), NotifyLevel.ALL))
+        assertNull(NotificationRules.alertFor(transit("2026-11-12"), transit(null), NotifyLevel.ALL))
+        assertNull(NotificationRules.alertFor(transit("soon"), transit("2026-11-12"), NotifyLevel.ALL)) // unreadable before
+    }
+
+    @Test
+    fun aDeliveredParcelsDateMovingIsNotAnAlert() {
+        val old = d(DeliveryStatus.DELIVERED, expected = "2026-11-09")
+        val new = d(DeliveryStatus.DELIVERED, expected = "2026-11-10")
+        assertNull(NotificationRules.alertFor(old, new, NotifyLevel.ALL))
+    }
+
+    @Test
+    fun aMovedDateIsNotAKeyMoment() {
+        val old = transit("2026-11-12")
+        val new = transit("2026-11-14")
+        assertEquals(AlertKind.MINOR, NotificationRules.alertFor(old, new, NotifyLevel.ALL)?.kind)
+        assertEquals(AlertKind.MINOR, NotificationRules.alertFor(old, new, NotifyLevel.STATUS)?.kind)
+        assertNull(NotificationRules.alertFor(old, new, NotifyLevel.KEY))
+    }
+
+    @Test
+    fun aMutedDeliverysDateMovingStaysSilent() {
+        val previous = listOf(transit("2026-11-12"), d(DeliveryStatus.IN_TRANSIT, expected = "2026-11-12", id = "2"))
+        val current = listOf(transit("2026-11-14"), d(DeliveryStatus.IN_TRANSIT, expected = "2026-11-14", id = "2"))
+        val alerts = NotificationRules.alerts(previous, current, NotifyLevel.STATUS, muted = setOf("rm|2"))
+        assertEquals(listOf("rm|1"), alerts.map { it.delivery.id })
+    }
+
+    @Test
+    fun aStatusChangeWinsOverTheMovedDate() {
+        val old = transit("2026-11-12")
+        val failed = d(DeliveryStatus.FAILED_ATTEMPT, "Nobody in", expected = "2026-11-11")
+        for (level in NotifyLevel.entries) {
+            val alert = NotificationRules.alertFor(old, failed, level)
+            assertEquals(AlertKind.PROBLEM, alert?.kind)
+            assertNull(alert?.dateMovedFrom)
+            assertEquals("Delivery attempt failed · due tomorrow", text(alert).line)
+            assertEquals("Delivery attempt failed · due tomorrow\nNobody in\nExpected tomorrow", text(alert).expanded)
+        }
+    }
+
+    @Test
+    fun aNewScanWinsOverTheMovedDateWhenScansAreWanted() {
+        val old = transit("2026-11-12")
+        val new = transit("2026-11-14", event = "Delayed")
+        val all = NotificationRules.alertFor(old, new, NotifyLevel.ALL)
+        assertNull(all?.dateMovedFrom)
+        assertEquals("In transit · due Sat 14 Nov", text(all).line)
+        // "Status changes" doesn't want the scan, but the date it came with is still news.
+        val status = NotificationRules.alertFor(old, new, NotifyLevel.STATUS)
+        assertEquals(LocalDate.parse("2026-11-12"), status?.dateMovedFrom)
+        assertEquals("Now expected Sat 14 Nov\nWas Thu 12 Nov\nDelayed", text(status).expanded)
+        assertNull(NotificationRules.alertFor(old, new, NotifyLevel.KEY))
+    }
+
+    @Test
+    fun theLiveCardCoversMinorAlertsButNotAMovedDate() {
+        val out = d(DeliveryStatus.OUT_FOR_DELIVERY, expected = "2026-11-11")
+        assertTrue(NotificationRules.liveCardCovers(Alert(out, AlertKind.MINOR)))
+        assertFalse(NotificationRules.liveCardCovers(Alert(out, AlertKind.MINOR, dateMovedFrom = today)))
+        assertFalse(NotificationRules.liveCardCovers(Alert(out, AlertKind.KEY)))
+        // Out for delivery, then put back a day with no new scan.
+        val alert = NotificationRules.alertFor(d(DeliveryStatus.OUT_FOR_DELIVERY, expected = "2026-11-10"), out, NotifyLevel.STATUS)
+        assertEquals("Now expected tomorrow\nWas today\nScan", text(alert).expanded)
+    }
+
     @Test
     fun quietHoursAcrossMidnight() {
         val s = NotificationSettings(quietHours = true, quietStart = 22 * 60, quietEnd = 7 * 60)
