@@ -3,12 +3,12 @@ package com.ricmakepeace.courier.data
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
-import java.time.DayOfWeek
+import java.time.LocalDate
 import java.time.LocalTime
 
 class TimeInTextTest {
 
-    private val thursday = DayOfWeek.THURSDAY
+    private val thursday = LocalDate.of(2026, 12, 3)
 
     private fun finds(start: String, end: String?, text: String) = assertEquals(
         text,
@@ -52,8 +52,36 @@ class TimeInTextTest {
         findsNothing("Arriving by 10pm") // a deadline, not a window
         findsNothing("Parcel 1 of 2 left the depot")
         findsNothing("Delivered on 03.12.2026")
+        findsNothing("Collected from 5 Amazon Way depot") // not 5am
+        findsNothing("Your parcel can be collected from 10.12.2026") // a date, not 10:12
+        findsNothing("Estimated delivery between 10.12 and 12.12")
+        findsNothing("Arrived at 11:23:45 to 12:00") // part of a longer number
         findsNothing("Your parcel is between 2 and 4 stops away")
         findsNothing("Between 16:00 and 11:00") // backwards
         findsNothing("Between 01:00 and 02:00") // the middle of the night
+    }
+
+    @Test
+    fun shortDayNamesAndDatesAreOtherDays() {
+        findsNothing("Re-delivery booked for Weds between 9am and 12pm")
+        findsNothing("Re-delivery booked for Tues between 9am and 12pm")
+        findsNothing("Re-delivery booked for next week between 9am and 12pm")
+        findsNothing("Re-delivery booked for 12 Dec between 9am and 12pm")
+        findsNothing("Re-delivery booked for December 12th between 9am and 12pm")
+        findsNothing("Re-delivery booked for 12/12 between 9am and 12pm")
+        findsNothing("Re-delivery booked for 2026-12-12 between 9am and 12pm")
+        // Today's own short name or date is fine.
+        finds("09:00", "12:00", "Re-delivery booked for Thurs between 9am and 12pm")
+        finds("09:00", "12:00", "Delivering today, 3rd December, between 9am and 12pm")
+        finds("09:00", "12:00", "Delivering 03/12/2026 between 9am and 12pm")
+        // A street isn't a month, and a time isn't a date.
+        finds("09:00", "12:00", "Leaving 5 Market Street between 9am and 12pm")
+        finds("14:30", null, "Driver due from 2.30pm")
+    }
+
+    @Test
+    fun toMustBeAWord() {
+        finds("10:00", "12:00", "Arriving 10:00 to 12:00")
+        findsNothing("Arriving 10:00 tomato 12:00")
     }
 }

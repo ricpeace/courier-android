@@ -1,7 +1,9 @@
 package com.ricmakepeace.courier.data
 
+import java.time.DateTimeException
 import java.time.DayOfWeek
 import java.time.Duration
+import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.TextStyle
 import java.util.Locale
@@ -9,36 +11,53 @@ import java.util.Locale
 /**
  * A delivery window in a carrier's update wording, for when Parcel gives no time of its own:
  * "Your parcel will be with you today between 11:23 and 12:23" (DPD), "due 2-4pm", "from 9:30am".
- * Reads only clear clock times (with minutes, or am/pm): a bare "2" could be anything. A deadline
- * ("by 10pm") isn't a window, so it's left alone, as is any update that names another day.
+ * Reads only clear clock times: "11:23", or with am/pm ("2pm", "2.30pm"). A bare "2" could be
+ * anything, and "10.12" is as likely a date as a time. A deadline ("by 10pm") isn't a window, so
+ * it's left alone, as is any update that names another day or date.
  */
 object TimeInText {
     data class Window(val start: LocalTime, val end: LocalTime?)
 
-    // 11:23, 11.23, 2pm, 2:30 pm, 2 p.m.
-    private const val TIME = """(\d{1,2})(?:[:.](\d{2}))?\s*([ap])\.?m\.?"""
-    private const val CLOCK = """(\d{1,2})[:.](\d{2})"""
+    // 2pm, 2:30 pm, 2.30pm, 2 p.m. Not "5 Amazon Way".
+    private const val TIME = """(\d{1,2})(?:[:.](\d{2}))?\s*([ap])\.?m\.?(?![a-z])"""
+
+    // 11:23, but not part of a longer number ("11:23:45").
+    private const val CLOCK = """(\d{1,2}):(\d{2})(?![:.]?\d)"""
     private const val TIME_OR_CLOCK = """(?:$TIME|$CLOCK)"""
-    private const val DASH = """\s*(?:-|–|—|to|until|till)\s*"""
+    private const val DASH = """\s*(?:-|–|—|(?<![a-z])(?:to|until|till)(?![a-z]))\s*"""
 
     /** "2-4pm", "11-1pm": the am/pm at the end goes for both. */
     private val sharedSuffix = Regex("""(?<![\d:.])(\d{1,2})(?:[:.](\d{2}))?$DASH(\d{1,2})(?:[:.](\d{2}))?\s*([ap])\.?m\.?(?![a-z])""", RegexOption.IGNORE_CASE)
     private val between = Regex("""\bbetween\s+$TIME_OR_CLOCK\s+and\s+$TIME_OR_CLOCK""", RegexOption.IGNORE_CASE)
-    private val range = Regex("""(?<![\d:.])$TIME_OR_CLOCK$DASH$TIME_OR_CLOCK(?![\d])""", RegexOption.IGNORE_CASE)
-    private val from = Regex("""\b(?:from|after)\s+$TIME_OR_CLOCK(?![\d])""", RegexOption.IGNORE_CASE)
-    private val otherDay = Regex(
-        """\b(tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tue|wed|thu|fri|sat|sun)\b""",
+    private val range = Regex("""(?<![\d:.])$TIME_OR_CLOCK$DASH$TIME_OR_CLOCK""", RegexOption.IGNORE_CASE)
+    private val from = Regex("""\b(?:from|after)\s+$TIME_OR_CLOCK""", RegexOption.IGNORE_CASE)
+
+    /** Days by name: "tomorrow", "Friday", "Fri", "Thurs", "Weds". */
+    private val dayName = Regex(
+        """\b(tomorrow|yesterday|next week|monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|weds?|thu|thurs?|fri|sat|sun)\b""",
         RegexOption.IGNORE_CASE,
     )
+    private val MONTHS = listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+
+    // Whole month names or their short forms only, so "5 Market Street" isn't March.
+    private const val MONTH_WORD =
+        "(?:january|february|march|april|may|june|july|august|september|october|november|december|" +
+            "jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)"
+
+    // 12/12, 3.12.2026, 03-12-26: day first, as in the UK. Not "2.30pm".
+    private val numericDate = Regex("""(?<![\d:.])(\d{1,2})[./-](\d{1,2})(?:[./-](\d{2}|\d{4}))?(?![\d:])(?!\s*[ap]\.?m)""", RegexOption.IGNORE_CASE)
+    private val isoDate = Regex("""\b(\d{4})-(\d{1,2})-(\d{1,2})\b""")
+
+    // "12 Dec", "12th December", "Dec 12".
+    private val dayMonth = Regex("""\b(\d{1,2})(?:st|nd|rd|th)?\s+($MONTH_WORD)\b""", RegexOption.IGNORE_CASE)
+    private val monthDay = Regex("""\b($MONTH_WORD)\s+(\d{1,2})(?:st|nd|rd|th)?\b""", RegexOption.IGNORE_CASE)
 
     /**
-     * The window in [text], or null if there's no clear one, or it names a day other than [today]
-     * ("tomorrow", "Friday"). "Thursday between 11:23 and 12:23" counts on a Thursday.
+     * The window in [text], or null if there's no clear one, or the text names a day other than
+     * [today] ("tomorrow", "Friday", "12 Dec"). "Thursday between 11:23 and 12:23" counts on a Thursday.
      */
-    fun find(text: String, today: DayOfWeek): Window? {
-        val todayNames = setOf(today.getDisplayName(TextStyle.FULL, Locale.UK), today.getDisplayName(TextStyle.SHORT, Locale.UK))
-            .map { it.lowercase().removeSuffix(".") }
-        if (otherDay.findAll(text).any { it.value.lowercase() !in todayNames }) return null
+    fun find(text: String, today: LocalDate): Window? {
+        if (namesAnotherDay(text, today)) return null
         sharedSuffix.find(text)?.let { m ->
             val g = m.groupValues
             val pm = g[5].equals("p", ignoreCase = true)
@@ -57,6 +76,29 @@ object TimeInText {
         }
         from.find(text)?.let { m -> time(m.groupValues, 1)?.takeIf(::sensible)?.let { return Window(it, null) } }
         return null
+    }
+
+    /** True when [text] is about a day other than [today]: by name, or as a date. */
+    fun namesAnotherDay(text: String, today: LocalDate): Boolean {
+        val todayShort = today.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.UK).lowercase().take(3)
+        if (dayName.findAll(text).any { it.value.lowercase().take(3) != todayShort }) return true
+        fun other(day: Int, month: Int, year: Int?): Boolean {
+            val y = when {
+                year == null -> today.year
+                year < 100 -> 2000 + year
+                else -> year
+            }
+            return try {
+                LocalDate.of(y, month, day) != today
+            } catch (_: DateTimeException) {
+                false // not a date after all ("2.30", "11.45")
+            }
+        }
+        fun month(word: String): Int = MONTHS.indexOf(word.lowercase().take(3)) + 1
+        return numericDate.findAll(text).any { other(it.groupValues[1].toInt(), it.groupValues[2].toInt(), it.groupValues[3].toIntOrNull()) } ||
+            isoDate.findAll(text).any { other(it.groupValues[3].toInt(), it.groupValues[2].toInt(), it.groupValues[1].toInt()) } ||
+            dayMonth.findAll(text).any { other(it.groupValues[1].toInt(), month(it.groupValues[2]), null) } ||
+            monthDay.findAll(text).any { other(it.groupValues[2].toInt(), month(it.groupValues[1]), null) }
     }
 
     /** A time from the groups of [TIME_OR_CLOCK] starting at [i]: hour, minute, am/pm, then hour, minute. */

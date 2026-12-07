@@ -224,4 +224,57 @@ class NotificationRulesTest {
         assertEquals("14:00", NotificationRules.chipText(d, today, is24Hour = true))
         assertNull(NotificationRules.timeToday(d, today)?.fromUpdate)
     }
+
+    private fun dpd(status: DeliveryStatus, expected: String?, vararg events: Pair<String, String>) = Delivery(
+        "dpduk", "Shoes", status, "1",
+        events.map { (text, date) -> DeliveryEvent(text, date, null, null) },
+        null, expected, null, null, null,
+    )
+
+    @Test
+    fun parcelsOwnTimeShowsEvenWithNoUpdates() {
+        val d = dpd(DeliveryStatus.OUT_FOR_DELIVERY, "2026-11-10 14:00:00")
+        assertFalse(NotificationRules.timeIsInLatestUpdate(d, today))
+        assertEquals("14:00", NotificationRules.chipText(d, today, is24Hour = true))
+    }
+
+    @Test
+    fun theWindowIsInTheLatestUpdateOnlyWhenItWasReadFromIt() {
+        val window = "Your parcel will be with you today between 11:23 and 12:23"
+        val d = dpd(DeliveryStatus.OUT_FOR_DELIVERY, "2026-11-10", window to "2026-11-10 07:40:00")
+        assertTrue(NotificationRules.timeIsInLatestUpdate(d, today))
+        val later = dpd(DeliveryStatus.OUT_FOR_DELIVERY, "2026-11-10", "Your driver is Sam" to "2026-11-10 09:00:00", window to "2026-11-10 07:40:00")
+        assertFalse(NotificationRules.timeIsInLatestUpdate(later, today))
+        assertEquals("11:23", NotificationRules.chipText(later, today, is24Hour = true))
+    }
+
+    @Test
+    fun aLaterUpdateMovingItToAnotherDayDropsTheWindow() {
+        val d = dpd(
+            DeliveryStatus.OUT_FOR_DELIVERY, "2026-11-10",
+            "Sorry, your parcel is delayed and will now arrive tomorrow" to "2026-11-10 10:00:00",
+            "Your parcel will be with you today between 11:23 and 12:23" to "2026-11-10 07:40:00",
+        )
+        assertNull(NotificationRules.timeToday(d, today))
+        assertEquals("Today", NotificationRules.chipText(d, today, is24Hour = true))
+    }
+
+    @Test
+    fun wordingOnlyCountsWhileOnItsWay() {
+        val failed = dpd(
+            DeliveryStatus.FAILED_ATTEMPT, "2026-11-10",
+            "We were unable to deliver your parcel" to "2026-11-10 13:00:00",
+            "Your parcel will be with you today between 11:23 and 12:23" to "2026-11-10 07:40:00",
+        )
+        assertEquals("Delivery attempt failed · due today", NotificationRules.headline(failed, today, is24Hour = true))
+        val pickup = dpd(DeliveryStatus.READY_FOR_PICKUP, null, "Ready to collect at Shop, open today 09:00-17:30" to "2026-11-10 08:00:00")
+        assertEquals("Ready for pickup", NotificationRules.headline(pickup, today, is24Hour = true))
+    }
+
+    @Test
+    fun parcelsLaterDateWinsOverTodaysWording() {
+        val d = dpd(DeliveryStatus.IN_TRANSIT, "2026-11-11", "Your delivery slot is 2-4pm" to "2026-11-10 08:00:00")
+        assertNull(NotificationRules.timeToday(d, today))
+        assertEquals("In transit · due tomorrow", NotificationRules.headline(d, today, is24Hour = true))
+    }
 }

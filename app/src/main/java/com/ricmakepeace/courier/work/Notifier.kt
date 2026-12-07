@@ -167,12 +167,14 @@ object Notifier {
         }
         // Short first line for the watch and the collapsed view; the scan and estimate when expanded.
         val headline = NotificationRules.headline(d, today, is24)
+        // Expanded, the update shows below: don't give a window it already states twice.
+        val bigHeadline = if (NotificationRules.timeIsInLatestUpdate(d, today)) d.status.label else headline
         val builder = NotificationCompat.Builder(context, channel)
             .setSmallIcon(StatusIcons.forStatus(d.status))
             .setColor(d.status.colorArgb)
             .setContentTitle(d.description)
             .setContentText(headline)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(listOf(headline, details).filter { it.isNotBlank() }.joinToString("\n")))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(listOf(bigHeadline, details).filter { it.isNotBlank() }.joinToString("\n")))
             .setSubText(carrierName)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
             .setContentIntent(openIntent(context, d))
@@ -190,10 +192,10 @@ object Notifier {
 
     private fun postLive(context: Context, d: Delivery, carrierName: String?, now: LocalDateTime) {
         val is24 = DateFormat.is24HourFormat(context)
-        val today = LocalDate.now()
+        val today = now.toLocalDate()
         // No "Expected 11:23–12:23" in front of the update that says just that.
         val window = NotificationRules.timeWindowToday(d, today, is24)
-            ?.takeIf { NotificationRules.timeToday(d, today)?.fromUpdate != d.latestEvent?.text }
+            ?.takeIf { !NotificationRules.timeIsInLatestUpdate(d, today) }
         val text = listOfNotNull(
             window?.let { "Expected $it" },
             d.latestEvent?.text?.takeIf { it.isNotBlank() && it != d.status.label },

@@ -135,21 +135,36 @@ object NotificationRules {
     /** When it's due today: a time, maybe a window, and the update it was read from (null: Parcel's own). */
     data class TimeToday(val start: LocalDateTime, val end: LocalDateTime?, val fromUpdate: String?)
 
+    /** Statuses where a window in the update wording means when it'll arrive (not opening hours). */
+    private val WORDING_STATUSES = setOf(DeliveryStatus.OUT_FOR_DELIVERY, DeliveryStatus.IN_TRANSIT)
+
     /**
-     * Parcel's own time for today; failing that, a window in today's update wording, newest first
-     * ("Your parcel will be with you today between 11:23 and 12:23"). Null when neither has one.
+     * Parcel's own time for today; failing that, while on its way, a window in today's update wording,
+     * newest first ("Your parcel will be with you today between 11:23 and 12:23"). Null when neither
+     * has one, when Parcel expects it another day, or when a newer update today moves it to another
+     * day ("now arriving tomorrow").
      */
     fun timeToday(d: Delivery, today: LocalDate): TimeToday? {
         d.expectedStart?.takeIf { it.hasTime && it.dateTime.toLocalDate() == today }?.let { start ->
             val end = d.expectedEnd?.takeIf { it.hasTime && it.dateTime.toLocalDate() == today && it.dateTime > start.dateTime }
             return TimeToday(start.dateTime, end?.dateTime, null)
         }
+        if (d.status !in WORDING_STATUSES) return null
+        // Parcel's estimate is for a later day: the wording's window is likely about that day too.
+        if (d.expectedStart?.dateTime?.toLocalDate()?.isAfter(today) == true) return null
         for (e in d.events) {
             if (DateParse.parse(e.date)?.dateTime?.toLocalDate() != today) continue
-            val w = TimeInText.find(e.text, today.dayOfWeek) ?: continue
+            if (TimeInText.namesAnotherDay(e.text, today)) return null
+            val w = TimeInText.find(e.text, today) ?: continue
             return TimeToday(today.atTime(w.start), w.end?.let(today::atTime), e.text)
         }
         return null
+    }
+
+    /** True when today's time was read from the latest update, so showing both would say it twice. */
+    fun timeIsInLatestUpdate(d: Delivery, today: LocalDate): Boolean {
+        val from = timeToday(d, today)?.fromUpdate ?: return false
+        return from == d.latestEvent?.text
     }
 
     /** "2–4pm", "14:00–16:00" or "2pm" when there's a time for today ([timeToday]); null otherwise. */
