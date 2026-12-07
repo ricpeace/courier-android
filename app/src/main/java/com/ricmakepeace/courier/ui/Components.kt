@@ -74,6 +74,8 @@ import androidx.compose.ui.unit.dp
 import com.ricmakepeace.courier.data.Dates
 import com.ricmakepeace.courier.data.Delivery
 import com.ricmakepeace.courier.data.DeliveryStatus
+import com.ricmakepeace.courier.data.ScanZones
+import com.ricmakepeace.courier.data.WhenText
 import com.ricmakepeace.courier.data.icon
 import com.ricmakepeace.courier.data.spokenText
 
@@ -157,13 +159,23 @@ internal fun FittingText(
     }
 }
 
-/** When it's due ("Expected tomorrow") or, once delivered, when it arrived. Null when Parcel doesn't know. */
-internal fun deliveryWhen(d: Delivery): String? =
+/**
+ * When it's due ("Expected tomorrow") or, once delivered, when it arrived (the time labelled with the
+ * scan's zone where it isn't the phone's, see [ScanZones]). Null when Parcel doesn't know.
+ */
+internal fun deliveryWhen(d: Delivery): WhenText? =
     if (d.status == DeliveryStatus.DELIVERED) {
-        d.latestEvent?.date?.let(Dates::eventDate)?.let { "Delivered $it" }
+        d.latestEvent?.let { e ->
+            val zone = ScanZones.of(d)[e]
+            Dates.eventDate(e.date, zone)?.let { WhenText("Delivered $it", "Delivered ${Dates.eventDateSpoken(e.date, zone)}") }
+        }
     } else {
-        Dates.expectedText(d)
+        Dates.expectedText(d)?.let { WhenText(it, it) }
     }
+
+/** Has TalkBack read [spoken] in place of the [shown] text when they differ ("British Summer Time" for "BST"). */
+internal fun Modifier.readAs(shown: String, spoken: String?): Modifier =
+    if (spoken == null || spoken == shown) this else semantics { contentDescription = spoken }
 
 /**
  * Space between sections that is also a heading for TalkBack only: the sections are obvious by

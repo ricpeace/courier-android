@@ -3,9 +3,11 @@ package com.ricmakepeace.courier.data
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.time.temporal.ChronoUnit
+import java.util.Locale
 
 /**
  * When a delivery is due or arrived, for a narrow space: [short] is shown ("Today", "Mon",
@@ -129,11 +131,25 @@ object Dates {
     /**
      * An event's date for display. A date we can't read is shown as given, unless it has no digits:
      * some carriers send a placeholder such as "--//--" when they have no date, so that's null.
+     * The time stays the carrier's own; where the scan's [zone] (from [ScanZones]) keeps a different
+     * clock from the [phone]'s, its name follows: "Mon 12 Jan · 09:58 GMT".
      */
-    fun eventDate(raw: String): String? {
+    fun eventDate(raw: String, zone: ZoneId? = null, phone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()): String? =
+        eventDate(raw, zone, phone, locale, long = false)
+
+    /**
+     * As [eventDate] but for TalkBack, with the zone's full name ("09:58 Greenwich Mean Time"),
+     * since "BST" or "CEST" would be spelled out or read as a word.
+     */
+    fun eventDateSpoken(raw: String, zone: ZoneId?, phone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()): String? =
+        eventDate(raw, zone, phone, locale, long = true)
+
+    private fun eventDate(raw: String, zone: ZoneId?, phone: ZoneId, locale: Locale, long: Boolean): String? {
         val p = DateParse.parse(raw) ?: return raw.trim().takeIf { s -> s.any(Char::isDigit) }
         val day = p.dateTime.format(dayFormat)
-        return if (p.hasTime) "$day · ${p.dateTime.format(timeFormat)}" else day
+        if (!p.hasTime) return day
+        val label = ScanZones.label(p.dateTime, zone, phone, locale, long)
+        return "$day · ${p.dateTime.format(timeFormat)}" + if (label != null) " $label" else ""
     }
 
     private val numericDate = Regex("""(?<![\dA-Za-z]|\d[./-])(?:(\d{4})([-/.])(\d{1,2})\2(\d{1,2})|(\d{1,2})([-/.])(\d{1,2})\6(\d{4}))(?![\dA-Za-z]|[./-]\d)""")

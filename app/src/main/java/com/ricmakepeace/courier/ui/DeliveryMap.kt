@@ -74,6 +74,7 @@ import com.ricmakepeace.courier.data.MapRoute
 import com.ricmakepeace.courier.data.PlaceLookup
 import com.ricmakepeace.courier.data.DeliveryStatus
 import com.ricmakepeace.courier.data.RouteStop
+import com.ricmakepeace.courier.data.ScanZones
 import com.ricmakepeace.courier.data.tone
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
@@ -124,6 +125,7 @@ import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.LineString
 import org.maplibre.geojson.MultiLineString
 import org.maplibre.geojson.Point
+import java.time.ZoneId
 
 // Free OpenStreetMap-based tiles from OpenFreeMap: no account or key.
 private const val STYLE_LIGHT = "https://tiles.openfreemap.org/styles/liberty"
@@ -249,6 +251,7 @@ private fun FullScreenMap(delivery: Delivery, stops: List<RouteStop>, accent: Co
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         val controller = remember(stops) { RouteMapController(stops) }
+        val scanZones = remember(delivery) { ScanZones.of(delivery) }
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             RouteMap(stops, accent, delivery.status, controller = controller, modifier = Modifier.fillMaxSize())
             MapButton(
@@ -262,7 +265,7 @@ private fun FullScreenMap(delivery: Delivery, stops: List<RouteStop>, accent: Co
                 )
             }
             StopCard(
-                controller, stops, delivery.status.textColor, delivery.status.label,
+                controller, stops, scanZones, delivery.status.textColor, delivery.status.label,
                 Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp),
             )
         }
@@ -274,6 +277,8 @@ private fun FullScreenMap(delivery: Delivery, stops: List<RouteStop>, accent: Co
 private fun StopCard(
     controller: RouteMapController,
     stops: List<RouteStop>,
+    /** Each scan's time zone, where known (see [ScanZones]), to label times that aren't in the phone's. */
+    scanZones: Map<DeliveryEvent, ZoneId>,
     /** The latest stop's name colour: the status's text tone, readable on the card. */
     latestColor: Color,
     statusLabel: String,
@@ -307,14 +312,16 @@ private fun StopCard(
                 style = MaterialTheme.typography.titleMedium,
                 color = if (selected == stops.lastIndex) latestColor else MaterialTheme.colorScheme.onSurface,
             )
+            val what = stop.event.text.takeIf { it.isNotBlank() }
+            val zone = scanZones[stop.event]
+            val shown = listOfNotNull(what, Dates.eventDate(stop.event.date, zone)).joinToString(" · ")
             Text(
-                listOfNotNull(
-                    stop.event.text.takeIf { it.isNotBlank() },
-                    Dates.eventDate(stop.event.date),
-                ).joinToString(" · "),
+                shown,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 2.dp),
+                modifier = Modifier
+                    .padding(top = 2.dp)
+                    .readAs(shown, listOfNotNull(what, Dates.eventDateSpoken(stop.event.date, zone)).joinToString(" · ")),
             )
             if (multiStop) {
                 Text(

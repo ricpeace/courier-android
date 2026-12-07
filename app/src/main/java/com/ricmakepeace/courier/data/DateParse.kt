@@ -16,7 +16,11 @@ import java.util.Locale
  * strictly: one that doesn't exist ("2027-02-29") is unreadable rather than moved to another day.
  */
 object DateParse {
-    data class Parsed(val dateTime: LocalDateTime, val hasTime: Boolean)
+    /**
+     * [ownOffset]: the text carried its own offset ("…T09:58+01:00"), so [dateTime] has already
+     * been moved into the phone's time zone.
+     */
+    data class Parsed(val dateTime: LocalDateTime, val hasTime: Boolean, val ownOffset: Boolean = false)
 
     private val withTime = listOf(
         "uuuu-MM-dd HH:mm:ss",
@@ -35,7 +39,7 @@ object DateParse {
         val s = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         runCatching {
             val dt = OffsetDateTime.parse(s).atZoneSameInstant(ZoneId.systemDefault()).toLocalDateTime()
-            return Parsed(dt, true)
+            return Parsed(dt, true, ownOffset = true)
         }
         for (f in withTime) {
             runCatching {

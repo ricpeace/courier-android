@@ -56,6 +56,7 @@ import com.ricmakepeace.courier.UiState
 import com.ricmakepeace.courier.data.Dates
 import com.ricmakepeace.courier.data.Delivery
 import com.ricmakepeace.courier.data.DeliveryStatus
+import com.ricmakepeace.courier.data.WhenText
 import java.time.LocalDate
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -162,7 +163,7 @@ fun DeliveryListScreen(
 /** A delivery with the dates its row shows, worked out once. */
 private class ListEntry(val delivery: Delivery, today: LocalDate) {
     val daysUntil: Long? = Dates.daysUntil(delivery, today)
-    val whenText: String? = deliveryWhen(delivery)
+    val whenText: WhenText? = deliveryWhen(delivery)
 }
 
 private fun LazyListScope.deliverySection(
@@ -220,11 +221,11 @@ private fun DeliveryRow(
                 FittingText(update, shortTexts[update], maxLines = 2)
                 entry.whenText?.let {
                     Text(
-                        it,
+                        it.short,
                         color = onCard,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 2.dp),
+                        modifier = Modifier.padding(top = 2.dp).readAs(it.short, it.spoken),
                     )
                 }
             }

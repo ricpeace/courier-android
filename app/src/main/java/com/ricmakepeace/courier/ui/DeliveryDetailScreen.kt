@@ -66,7 +66,9 @@ import com.ricmakepeace.courier.data.Dates
 import com.ricmakepeace.courier.data.Delivery
 import com.ricmakepeace.courier.data.DeliveryEvent
 import com.ricmakepeace.courier.data.DeliveryStatus
+import com.ricmakepeace.courier.data.ScanZones
 import com.ricmakepeace.courier.data.TrackingLinks
+import java.time.ZoneId
 import kotlinx.coroutines.launch
 
 /** Longer histories show this many updates, newest first, until "Show all" is tapped ("Show fewer" undoes it). */
@@ -89,6 +91,7 @@ fun DeliveryDetailScreen(
     shortName: String? = null,
 ) {
     val stops = rememberRouteStops(delivery?.events.orEmpty())
+    val scanZones = remember(delivery) { delivery?.let(ScanZones::of).orEmpty() }
     var showAllHistory by rememberSaveable(delivery?.id) { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -203,7 +206,7 @@ fun DeliveryDetailScreen(
                     itemsIndexed(shown, key = { i, _ -> "event-$i" }) { i, event ->
                         // One card for the whole history, so the line runs unbroken from stop to stop.
                         GroupCard(index = i, count = cards, joined = true, modifier = Modifier.animateItem(fade, move, fade)) {
-                            TimelineRow(event, isFirst = i == 0, isLast = i == shown.lastIndex, accent = delivery.status.color)
+                            TimelineRow(event, scanZones[event], isFirst = i == 0, isLast = i == shown.lastIndex, accent = delivery.status.color)
                         }
                     }
                     if (expandable) {
@@ -301,9 +304,12 @@ private fun Header(d: Delivery, carrier: String, onCopy: () -> Unit) {
     }
 }
 
-/** One update: date and time, then the place (if known), then what happened, on the timeline line. */
+/**
+ * One update: date and time, then the place (if known), then what happened, on the timeline line.
+ * [zone] is the scan's time zone, if known, for labelling the time when it isn't the phone's.
+ */
 @Composable
-private fun TimelineRow(event: DeliveryEvent, isFirst: Boolean, isLast: Boolean, accent: Color) {
+private fun TimelineRow(event: DeliveryEvent, zone: ZoneId?, isFirst: Boolean, isLast: Boolean, accent: Color) {
     val line = MaterialTheme.colorScheme.outlineVariant
     val dot = MaterialTheme.colorScheme.outline
     Row(
@@ -333,11 +339,12 @@ private fun TimelineRow(event: DeliveryEvent, isFirst: Boolean, isLast: Boolean,
                 },
         )
         Column(Modifier.weight(1f).padding(start = 12.dp, top = 12.dp, bottom = 12.dp)) {
-            Dates.eventDate(event.date)?.let {
+            Dates.eventDate(event.date, zone)?.let {
                 Text(
                     it,
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.readAs(it, Dates.eventDateSpoken(event.date, zone)),
                 )
             }
             event.location?.takeIf { it.isNotBlank() }?.let {

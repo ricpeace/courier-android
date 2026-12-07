@@ -87,16 +87,16 @@ class ParsingTest {
     fun parseConvertsOffsetsToLocalTime() {
         inZone(london) {
             // Summer: a BST time is already London time; an EST one is 6 hours behind.
-            assertEquals(DateParse.Parsed(LocalDateTime.of(2026, 6, 15, 9, 0), true), DateParse.parse("2026-06-15T09:00:00+01:00"))
-            assertEquals(DateParse.Parsed(LocalDateTime.of(2026, 6, 15, 15, 0), true), DateParse.parse("2026-06-15T09:00:00-05:00"))
+            assertEquals(DateParse.Parsed(LocalDateTime.of(2026, 6, 15, 9, 0), true, ownOffset = true), DateParse.parse("2026-06-15T09:00:00+01:00"))
+            assertEquals(DateParse.Parsed(LocalDateTime.of(2026, 6, 15, 15, 0), true, ownOffset = true), DateParse.parse("2026-06-15T09:00:00-05:00"))
             // Winter: 23:59:59 in New York on New Year's Eve is already next year in London.
-            assertEquals(DateParse.Parsed(LocalDateTime.of(2027, 1, 1, 4, 59, 59), true), DateParse.parse("2026-12-31T23:59:59-05:00"))
+            assertEquals(DateParse.Parsed(LocalDateTime.of(2027, 1, 1, 4, 59, 59), true, ownOffset = true), DateParse.parse("2026-12-31T23:59:59-05:00"))
             // A London midnight reached through an offset is still a time someone gave.
-            assertEquals(DateParse.Parsed(LocalDateTime.of(2026, 6, 15, 0, 0), true), DateParse.parse("2026-06-14T23:00:00Z"))
+            assertEquals(DateParse.Parsed(LocalDateTime.of(2026, 6, 15, 0, 0), true, ownOffset = true), DateParse.parse("2026-06-14T23:00:00Z"))
         }
         inZone(newYork) {
-            assertEquals(DateParse.Parsed(LocalDateTime.of(2026, 12, 31, 18, 59, 59), true), DateParse.parse("2026-12-31T23:59:59Z"))
-            assertEquals(DateParse.Parsed(LocalDateTime.of(2028, 2, 28, 19, 30), true), DateParse.parse("2028-02-29T00:30:00Z"))
+            assertEquals(DateParse.Parsed(LocalDateTime.of(2026, 12, 31, 18, 59, 59), true, ownOffset = true), DateParse.parse("2026-12-31T23:59:59Z"))
+            assertEquals(DateParse.Parsed(LocalDateTime.of(2028, 2, 28, 19, 30), true, ownOffset = true), DateParse.parse("2028-02-29T00:30:00Z"))
         }
     }
 

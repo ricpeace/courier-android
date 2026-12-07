@@ -21,17 +21,16 @@ import com.ricmakepeace.courier.MainActivity
 import com.ricmakepeace.courier.R
 import com.ricmakepeace.courier.data.Alert
 import com.ricmakepeace.courier.data.AlertKind
-import com.ricmakepeace.courier.data.DateParse
 import com.ricmakepeace.courier.data.Delivery
 import com.ricmakepeace.courier.data.DeliveryRepository
 import com.ricmakepeace.courier.data.MorningSummary
 import com.ricmakepeace.courier.data.NotificationRules
+import com.ricmakepeace.courier.data.ScanZones
 import com.ricmakepeace.courier.data.TrackingLinks
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
-import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -408,8 +407,5 @@ object Notifier {
     }
 
     /** When the latest scan happened, so the notification shows the carrier's time, not ours. */
-    private fun eventMillis(d: Delivery): Long? {
-        val parsed = DateParse.parse(d.latestEvent?.date)?.takeIf { it.hasTime } ?: return null
-        return parsed.dateTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-    }
+    private fun eventMillis(d: Delivery): Long? = ScanZones.latestScanInstant(d)?.toEpochMilli()
 }
