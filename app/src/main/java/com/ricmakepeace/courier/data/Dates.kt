@@ -112,8 +112,15 @@ object Dates {
 
     fun expectedText(d: Delivery): String? = expectedText(d, LocalDate.now())
 
-    /** As [expectedText], counting from [today]. */
+    /**
+     * As [expectedText], counting from [today]. A time for today that only the carrier's update
+     * wording gives ([NotificationRules.timeToday]) counts too, so the app says what the live card says.
+     */
     fun expectedText(d: Delivery, today: LocalDate): String? {
+        NotificationRules.timeToday(d, today)?.let { t ->
+            val from = t.start.format(timeFormat)
+            return "Expected today, " + (t.end?.let { "$from – ${it.format(timeFormat)}" } ?: from)
+        }
         val start = d.expectedStart ?: return d.dateExpected?.let { "Expected $it" }
         val end = d.expectedEnd
         val startDay = start.dateTime.toLocalDate()

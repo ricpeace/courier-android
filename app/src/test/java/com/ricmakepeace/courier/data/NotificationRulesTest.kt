@@ -308,6 +308,20 @@ class NotificationRulesTest {
         assertEquals(267, NotificationRules.liveBar(d, at("11:50")).progress)
     }
     @Test
+    fun theAppShowsAWindowFromAnEarlierUpdateToday() {
+        // Ric's Google parcel: the live card had 13:20-14:20 from the morning's update, the app showed nothing.
+        fun tags(vararg events: DeliveryEvent) =
+            Delivery("dpduk", "Google tags", DeliveryStatus.OUT_FOR_DELIVERY, "1", events.toList(), null, null, null, null, null)
+        val depot = DeliveryEvent("Your parcel has arrived at our depot", "2026-11-10 08:10:00", null, null)
+        val window = DeliveryEvent("We'll deliver your parcel today between 13:20 and 14:20", "2026-11-10 06:30:00", null, null)
+        val shown = Dates.expectedText(tags(depot, window), today)
+        assertTrue(shown, shown!!.startsWith("Expected today, ") && " – " in shown)
+        assertEquals("the same as when Parcel itself gives those times",
+            Dates.expectedText(d(DeliveryStatus.OUT_FOR_DELIVERY, expected = "2026-11-10 13:20:00", expectedEnd = "2026-11-10 14:20:00"), today), shown)
+        assertNull(Dates.expectedText(tags(depot), today))
+    }
+
+    @Test
     fun aWindowInTodaysUpdateCountsWhenParcelHasNoTime() {
         val nike = Delivery(
             "dpduk", "Nike running shoes", DeliveryStatus.OUT_FOR_DELIVERY, "1",
