@@ -31,9 +31,16 @@ object Dates {
     /** As [daysUntil], counting from [today]. */
     fun daysUntil(d: Delivery, today: LocalDate): Long? {
         if (d.status == DeliveryStatus.DELIVERED) return null
-        val start = d.expectedStart ?: return null
+        val start = d.expectedStart ?: return if (arrivingTodayUndated(d, today)) 0 else null
         return ChronoUnit.DAYS.between(today, start.dateTime.toLocalDate())
     }
+
+    /**
+     * Parcel gives no date, but it's coming today all the same: it's out for delivery, or today's
+     * update wording gives a time ([NotificationRules.timeToday]). Such parcels sort with today's.
+     */
+    private fun arrivingTodayUndated(d: Delivery, today: LocalDate): Boolean =
+        d.expectedStart == null && (d.status == DeliveryStatus.OUT_FOR_DELIVERY || NotificationRules.timeToday(d, today) != null)
 
     /**
      * When it's due or arrived, as in the list's [Dates.expectedText] but short enough for a widget
@@ -45,7 +52,8 @@ object Dates {
             val day = DateParse.parse(d.latestEvent?.date)?.dateTime?.toLocalDate() ?: return null
             return WhenText(shortDay(day, today, delivered = true), "delivered ${spokenDay(day, today, delivered = true)}")
         }
-        val start = d.expectedStart?.dateTime?.toLocalDate() ?: return null
+        val start = d.expectedStart?.dateTime?.toLocalDate()
+            ?: return if (arrivingTodayUndated(d, today)) WhenText("Today", "expected today") else null
         val end = d.expectedEnd?.dateTime?.toLocalDate()?.takeIf { it > start }
         return when {
             end == null || end < today -> WhenText(shortDay(end ?: start, today), "expected ${spokenDay(end ?: start, today)}")

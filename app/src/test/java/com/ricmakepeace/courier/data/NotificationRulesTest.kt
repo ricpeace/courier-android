@@ -319,6 +319,11 @@ class NotificationRulesTest {
         assertEquals("the same as when Parcel itself gives those times",
             Dates.expectedText(d(DeliveryStatus.OUT_FOR_DELIVERY, expected = "2026-11-10 13:20:00", expectedEnd = "2026-11-10 14:20:00"), today), shown)
         assertNull(Dates.expectedText(tags(depot), today))
+        // And it sorts with today's parcels, not at the end with the undated ones.
+        assertEquals(0L, Dates.daysUntil(tags(depot, window), today))
+        assertEquals(0L, Dates.daysUntil(tags(depot), today)) // out for delivery is enough
+        assertEquals("Today", Dates.shortWhen(tags(depot), today)?.short)
+        assertNull(Dates.daysUntil(tags(depot).copy(status = DeliveryStatus.IN_TRANSIT), today))
     }
 
     @Test
