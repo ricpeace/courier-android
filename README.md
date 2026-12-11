@@ -81,6 +81,19 @@ like bug fixes and updated models ([ML Kit terms](https://developers.google.com/
    (Or open the folder in Android Studio and press Run.)
 5. Open **Courier**, tap **Add API key**, paste the key from web.parcelapp.net → API → Create a Key.
 
+## Updating dependencies
+Every file Gradle downloads is checked against a sha256 in `gradle/verification-metadata.xml`, and
+`app/gradle.lockfile` lists exactly what goes into the release APK. After changing any version in
+`build.gradle.kts`, `app/build.gradle.kts` or `gradle/wrapper/gradle-wrapper.properties`, run
+
+```
+tools/update_dependency_locks.sh
+```
+
+and commit both files with the change. Read the diff first: a new checksum for a version that didn't
+change means the file on the server changed. A Gradle upgrade also needs the new
+`distributionSha256Sum` from `https://services.gradle.org/distributions/gradle-X.Y.Z-bin.zip.sha256`.
+
 ## Project layout
 - `data/` — Parcel API client, JSON parsing, cache and rate limiting
 - `work/` — background check and notifications

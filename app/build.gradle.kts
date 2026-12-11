@@ -53,6 +53,13 @@ android {
     }
 }
 
+// What ships in the release APK, written to app/gradle.lockfile, so a vulnerability scan can
+// tell the app's own libraries from build tools. A changed version fails the build until the
+// lock is rewritten with tools/update_dependency_locks.sh (README, "Updating dependencies").
+configurations.matching { it.name == "releaseRuntimeClasspath" }.configureEach {
+    resolutionStrategy.activateDependencyLocking()
+}
+
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2026.11.01")
     implementation(composeBom)
