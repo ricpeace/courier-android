@@ -61,7 +61,7 @@ configurations.matching { it.name == "releaseRuntimeClasspath" }.configureEach {
 }
 
 dependencies {
-    val composeBom = platform("androidx.compose:compose-bom:2026.11.01")
+    val composeBom = platform("androidx.compose:compose-bom:2026.12.00")
     implementation(composeBom)
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
@@ -69,7 +69,9 @@ dependencies {
     // Window size class and hinge info for the tablet/foldable layout (currentWindowAdaptiveInfoV2).
     // From the BOM: 1.3.0, the newest stable, built against Compose 1.9/1.10 (the BOM has 1.12).
     implementation("androidx.compose.material3.adaptive:adaptive")
-    implementation("androidx.compose.material:material-icons-extended:1.7.8")
+    // From the BOM. 1.7.8 is the last release of the icon libraries (Compose itself is at 1.13),
+    // and the BOM still lists it, so there is no version to keep here.
+    implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.core:core-ktx:1.19.1")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
@@ -77,9 +79,12 @@ dependencies {
     // ProcessLifecycleOwner: whether the app is opening or open, for the on-device AI's foreground gate.
     implementation("androidx.lifecycle:lifecycle-process:2.11.1")
     implementation("androidx.work:work-runtime-ktx:2.12.0")
+    // Coroutines come in through lifecycle, work and ML Kit, and once came out lower in the APK
+    // (1.10.2) than in the tests (kotlinx-coroutines-test below). The BOM holds every module to one version.
+    implementation(platform("org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.11.0"))
     implementation("org.maplibre.gl:android-sdk:13.8.0")
     // On-device Gemini Nano through Android AICore. Optional at runtime: see data/OnDeviceAi.kt.
-    implementation("com.google.mlkit:genai-prompt:1.0.0-beta5")
+    implementation("com.google.mlkit:genai-prompt:1.0.0")
     // Barcode scanning on the Add screen (BarcodeScanner.kt): Google's code scanner, drawn by Play
     // services, so no camera permission. Newest stable as of Nov 2026 (16.1.0); base (newest stable) for ModuleInstallClient.
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
@@ -104,7 +109,7 @@ dependencies {
     androidTestImplementation("junit:junit:4.13.2")
 
     constraints {
-        // Not used directly: ML Kit's genai-prompt brings Guava 32.0.0 through
+        // Not used directly: ML Kit's genai-prompt (1.0.0 and its betas) brings Guava 32.0.0 through
         // kotlinx-coroutines-guava, and 32.0.0 has GHSA-xxph-c9ww-hj94 (fixed in 33.7.2).
         // Drop this once genai-prompt itself brings 33.7.2 or later.
         implementation("com.google.guava:guava:33.8.0-android") {
