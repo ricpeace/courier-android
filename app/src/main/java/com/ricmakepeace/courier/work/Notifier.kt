@@ -26,6 +26,7 @@ import com.ricmakepeace.courier.data.DeliveryRepository
 import com.ricmakepeace.courier.data.MorningSummary
 import com.ricmakepeace.courier.data.NotificationRules
 import com.ricmakepeace.courier.data.ScanZones
+import com.ricmakepeace.courier.data.NextSteps
 import com.ricmakepeace.courier.data.TrackingLinks
 import java.time.Duration
 import java.time.LocalDate
@@ -209,8 +210,12 @@ object Notifier {
             .setGroup(GROUP)
             .setLocalOnly(alert.kind == AlertKind.MINOR) // only key moments and problems reach the watch
             .setSilent(quiet)
-            .addAction(0, "Mute this delivery", actionIntent(context, NotificationActionReceiver.ACTION_MUTE, d))
             .addExtras(idExtras(d))
+        // A missed delivery: the carrier's page, where it can be rearranged (NextSteps), before Mute.
+        NextSteps.notificationAction(d, hasLink = TrackingLinks.url(d.carrierCode, d.trackingNumber) != null)?.let { label ->
+            trackingPageIntent(context, d)?.let { builder.addAction(0, label, it) }
+        }
+        builder.addAction(0, "Mute this delivery", actionIntent(context, NotificationActionReceiver.ACTION_MUTE, d))
         if (!dateMoved) eventMillis(d)?.let { builder.setWhen(it).setShowWhen(true) }
         // The live card stays up; the alert is just the buzz, so let it tidy itself away.
         if (hasLive && !dateMoved) builder.setTimeoutAfter(ALERT_TIMEOUT_WITH_LIVE_MS)

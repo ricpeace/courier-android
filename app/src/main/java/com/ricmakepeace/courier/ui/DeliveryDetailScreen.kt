@@ -3,6 +3,12 @@ package com.ricmakepeace.courier.ui
 import com.ricmakepeace.courier.data.MapRoute
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.material3.IconButtonDefaults
+import com.ricmakepeace.courier.data.NextSteps
+import com.ricmakepeace.courier.data.NextStep
+import androidx.compose.material.icons.rounded.Error
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -174,16 +180,26 @@ fun DeliveryDetailScreen(
                 ),
             ) {
                 item(key = "header") {
-                    Header(
-                        delivery,
-                        carrierName ?: delivery.carrierCode,
-                        onCopy = {
-                            context.getSystemService(ClipboardManager::class.java)
-                                .setPrimaryClip(ClipData.newPlainText("Tracking number", delivery.trackingNumber))
-                            // Android 13+ shows its own "copied" confirmation.
-                            if (Build.VERSION.SDK_INT < 33) onMessage("Tracking number copied")
-                        },
-                    )
+                    // One item with the card, so the history stays at HISTORY_ITEM.
+                    Column {
+                        Header(
+                            delivery,
+                            carrierName ?: delivery.carrierCode,
+                            onCopy = {
+                                context.getSystemService(ClipboardManager::class.java)
+                                    .setPrimaryClip(ClipData.newPlainText("Tracking number", delivery.trackingNumber))
+                                // Android 13+ shows its own "copied" confirmation.
+                                if (Build.VERSION.SDK_INT < 33) onMessage("Tracking number copied")
+                            },
+                        )
+                        val link = TrackingLinks.url(delivery.carrierCode, delivery.trackingNumber)
+                        NextSteps.forDelivery(delivery, carrierName, hasLink = link != null)?.let { step ->
+                            val uri = LocalUriHandler.current
+                            NextStepCard(step, onAction = {
+                                if (link != null && runCatching { uri.openUri(link) }.isFailure) onMessage("Couldn't open a browser")
+                            })
+                        }
+                    }
                 }
                 item(key = "history-heading") { HiddenHeading("Tracking history") }
                 val events = delivery.events
@@ -300,6 +316,43 @@ private fun Header(d: Delivery, carrier: String, onCopy: () -> Unit) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+    }
+}
+
+/**
+ * What the user can do when the carrier couldn't deliver or something is wrong ([NextSteps]): a
+ * card in the error container colours, above the history, with a filled button to the carrier's
+ * page when Courier has one. Its title is a heading, so TalkBack users can jump to it.
+ */
+@Composable
+private fun NextStepCard(step: NextStep, onAction: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = scheme.errorContainer,
+        contentColor = scheme.onErrorContainer,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp).fillMaxWidth(),
+    ) {
+        Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Icon(Icons.Rounded.Error, contentDescription = null)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(step.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+                Text(step.body, style = MaterialTheme.typography.bodyMedium)
+                step.action?.let { action ->
+                    Button(
+                        onClick = onAction,
+                        shapes = ButtonDefaults.shapes(),
+                        contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
+                        modifier = Modifier.padding(top = 8.dp),
+                    ) {
+                        Text(action)
+                        Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                        // Says the button leaves the app, as the top bar's icon does.
+                        Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+                    }
+                }
+            }
         }
     }
 }
