@@ -116,13 +116,40 @@ class MapRouteTest {
     }
 
     @Test
+    fun aDeliveryOfficeOrMailCentreFallsBackToItsTown() {
+        assertEquals(
+            listOf("Docklands Delivery Office, United Kingdom", "Docklands, United Kingdom"),
+            MapRoute.queriesFor(MapRoute.cleanLocationQuery("Docklands DO")),
+        )
+        assertEquals(
+            listOf("SWINDON Mail Centre, United Kingdom", "SWINDON, United Kingdom"),
+            MapRoute.queriesFor(MapRoute.cleanLocationQuery("SWINDON MC")),
+        )
+        assertEquals(listOf("LANGLEY, United Kingdom"), MapRoute.queriesFor("LANGLEY, United Kingdom"))
+        assertEquals(listOf("Bristol Delivery Office"), MapRoute.queriesFor("Bristol Delivery Office"))
+    }
+
+    @Test
+    fun aWholeCountryAnswerIsNotAPlace() {
+        // What Android's geocoder gave for "Docklands, United Kingdom" on 11 Dec 2026: the UK's middle, near Moffat.
+        assertEquals(true, MapRoute.isWholeCountry("Docklands, United Kingdom", "United Kingdom", null, null, null, "United Kingdom"))
+        assertEquals(true, MapRoute.isWholeCountry("Nowhere, United Kingdom", null, null, null, null, "United Kingdom"))
+        // A real place, or the country when the country is what was asked for.
+        assertEquals(false, MapRoute.isWholeCountry("Docklands Delivery Office, United Kingdom", "Royal Mail Docklands Delivery Office", null, "Greater London", "England", "United Kingdom"))
+        assertEquals(false, MapRoute.isWholeCountry("LANGLEY, United Kingdom", "Langley", null, "Berkshire", "England", "United Kingdom"))
+        assertEquals(false, MapRoute.isWholeCountry("Singapore", "Singapore", null, null, null, "Singapore"))
+        assertEquals(false, MapRoute.isWholeCountry("Somewhere", null, null, null, null, null))
+    }
+
+    @Test
     fun turnsRoyalMailSiteCodesIntoTheUk() {
         assertEquals("CROYDON, United Kingdom", MapRoute.cleanLocationQuery("CROYDON AMC"))
         assertEquals("LANGLEY, United Kingdom", MapRoute.cleanLocationQuery("LANGLEY HWDC"))
         assertEquals("DORCAN, United Kingdom", MapRoute.cleanLocationQuery("DORCAN PDO"))
-        assertEquals("SWINDON, United Kingdom", MapRoute.cleanLocationQuery("SWINDON MC"))
+        assertEquals("SWINDON Mail Centre, United Kingdom", MapRoute.cleanLocationQuery("SWINDON MC"))
         assertEquals("GATWICK, United Kingdom", MapRoute.cleanLocationQuery("GATWICK AMU"))
-        assertEquals("CARDIFF, United Kingdom", MapRoute.cleanLocationQuery("CARDIFF DO (Van 4)"))
+        assertEquals("CARDIFF Delivery Office, United Kingdom", MapRoute.cleanLocationQuery("CARDIFF DO (Van 4)"))
+        assertEquals("Docklands Delivery Office, United Kingdom", MapRoute.cleanLocationQuery("Docklands DO"))
         assertEquals("BHAM", MapRoute.cleanLocationQuery("HUB 3 - BHAM"))
         // Only capitalised codes after a town; never the whole name, a word, or a US state.
         assertEquals("MC", MapRoute.cleanLocationQuery("MC"))

@@ -30,13 +30,21 @@ object MapRoute {
      * so ordinary words aren't touched, and not DC or SC, which end US place names ("Washington DC").
      * The code says the place is in the UK, which the geocoder needs for a name like "Langley".
      */
-    private val TRAILING_CODE = Regex("\\s+(?:AMC|AMU|HWDC|IMC|MC|NDC|PDO|RDC|WDC|DO)$")
+    private val TRAILING_CODE = Regex("\\s+(AMC|AMU|HWDC|IMC|MC|NDC|PDO|RDC|WDC|DO)$")
     private const val IN_UK = ", United Kingdom"
+
+    /**
+     * The two codes the geocoder knows as places of their own: "Docklands DO" is Royal Mail
+     * Docklands Delivery Office in London E14, where plain "Docklands" finds Melbourne, or the UK as
+     * a whole (see [isWholeCountry]). Spelled out, with the town alone to fall back on ([queriesFor]).
+     */
+    private val SITE_NAMES = mapOf("DO" to "Delivery Office", "MC" to "Mail Centre")
 
     /**
      * What to ask the geocoder for a carrier's location text: drops sorting-site labels in front
      * ("Hub 3 - Bristol" → "Bristol"), Royal Mail site codes after the town ("LANGLEY HWDC" →
-     * "LANGLEY, United Kingdom"),
+     * "LANGLEY, United Kingdom"; a delivery office or mail centre is spelled out, "Docklands DO" →
+     * "Docklands Delivery Office, United Kingdom"),
      * notes in brackets at the end ("Leeds (Delivered to neighbour)" → "Leeds") and extra spaces.
      * A site whose name has no town in it ("North West Super Hub") becomes its town ([KnownSites]).
      * Falls back to the tidied text if nothing would be left.
@@ -46,12 +54,38 @@ object MapRoute {
         val tidy = raw.squashSpaces().trim()
         var s = tidy
         while (true) {
-            val next = s.replace(TRAILING_NOTE, "").replaceFirst(SITE_PREFIX, "").replace(TRAILING_CODE, IN_UK).trim()
+            val next = s.replace(TRAILING_NOTE, "").replaceFirst(SITE_PREFIX, "")
+                .replace(TRAILING_CODE) { m -> SITE_NAMES[m.groupValues[1]]?.let { " $it$IN_UK" } ?: IN_UK }.trim()
             if (next == s) break
             s = next
         }
         return s.ifEmpty { tidy }
     }
+
+    /**
+     * The geocoder queries for [query] (from [cleanLocationQuery]), best first: a Royal Mail
+     * delivery office or mail centre, then its town alone, for an office the map search doesn't know.
+     */
+    fun queriesFor(query: String): List<String> {
+        for (site in SITE_NAMES.values) {
+            val town = query.removeSuffix(" $site$IN_UK")
+            if (town != query && town.isNotBlank()) return listOf(query, town + IN_UK)
+        }
+        return listOf(query)
+    }
+
+    /**
+     * Whether a geocoder answer for [query] is just the country: no town, district or region, and
+     * named as the country if named at all. Asked for a name it can't find, plus ", United Kingdom",
+     * Android's geocoder answers with the middle of the UK (55.38, -3.44, near Moffat in Scotland),
+     * which put "Docklands DO" in Scotland. Kept when the query is the country itself ("Singapore").
+     */
+    fun isWholeCountry(
+        query: String, feature: String?, locality: String?, subAdminArea: String?, adminArea: String?, country: String?,
+    ): Boolean =
+        country != null && locality == null && subAdminArea == null && adminArea == null &&
+            (feature == null || feature.equals(country, ignoreCase = true)) &&
+            !query.trim().equals(country, ignoreCase = true)
 
     /**
      * Where [e] happened: the carrier's location, or for an update without one, a place its text

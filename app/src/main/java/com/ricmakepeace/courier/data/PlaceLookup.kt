@@ -37,7 +37,12 @@ class PlaceLookup private constructor(context: Context) {
     internal data class Missed(override val at: Long) : Entry
 
     private val appContext = context.applicationContext
-    private val file = File(appContext.filesDir, "places.json")
+    /**
+     * v2 since the whole-country answers ([MapRoute.isWholeCountry]) stopped counting as places:
+     * the old file may hold them, so it's dropped and every place looked up again as maps open.
+     */
+    private val file = File(appContext.filesDir, "places-v2.json")
+    private val oldFile = File(appContext.filesDir, "places.json")
     /** Guards [cache] and the file; never held while the geocoder is working. */
     private val mutex = Mutex()
     private var cache: MutableMap<String, Entry>? = null
@@ -125,7 +130,23 @@ class PlaceLookup private constructor(context: Context) {
     private suspend fun loadedCache(): MutableMap<String, Entry> =
         cache ?: withContext(Dispatchers.IO) { load() }.also { cache = it }
 
+    /**
+     * Possible coordinates for [name], trying each of its queries in turn ([MapRoute.queriesFor]),
+     * and never just the country ([MapRoute.isWholeCountry]).
+     */
     private suspend fun geocode(geocoder: Geocoder, name: String): List<GeoPoint> {
+        for (query in MapRoute.queriesFor(name)) {
+            val found = geocodeOnce(geocoder, query)
+                .filterNot { MapRoute.isWholeCountry(query, it.featureName, it.locality, it.subAdminArea, it.adminArea, it.countryName) }
+                .filter { it.hasLatitude() && it.hasLongitude() }
+                .map { GeoPoint(it.latitude, it.longitude) }
+                .distinct()
+            if (found.isNotEmpty()) return found
+        }
+        return emptyList()
+    }
+
+    private suspend fun geocodeOnce(geocoder: Geocoder, name: String): List<Address> {
         val addresses: List<Address> = if (Build.VERSION.SDK_INT >= 33) {
             suspendCancellableCoroutine { cont ->
                 geocoder.getFromLocationName(name, MAX_RESULTS, object : Geocoder.GeocodeListener {
@@ -142,7 +163,7 @@ class PlaceLookup private constructor(context: Context) {
             @Suppress("DEPRECATION")
             runInterruptible(Dispatchers.IO) { geocoder.getFromLocationName(name, MAX_RESULTS) }.orEmpty()
         }
-        return addresses.filter { it.hasLatitude() && it.hasLongitude() }.map { GeoPoint(it.latitude, it.longitude) }.distinct()
+        return addresses
     }
 
     /**
@@ -150,7 +171,9 @@ class PlaceLookup private constructor(context: Context) {
      * no "t" (treated as long unused), or stored a single {"lat", "lon"}, or null for a miss (tried
      * again straight away).
      */
-    private fun load(): MutableMap<String, Entry> = readJsonFile(file) { o ->
+    private fun load(): MutableMap<String, Entry> = loadCurrent().also { oldFile.delete() }
+
+    private fun loadCurrent(): MutableMap<String, Entry> = readJsonFile(file) { o ->
         val out = HashMap<String, Entry>()
         for (key in o.keys()) {
             val v = o.optJSONObject(key)
