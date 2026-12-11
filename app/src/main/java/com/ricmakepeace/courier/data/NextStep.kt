@@ -5,7 +5,8 @@ package com.ricmakepeace.courier.data
  * wrong: the card above the history. Carriers' own wording often points at buttons on their site
  * ("To book a redelivery, please choose an option below"), which Courier can't show, so this says
  * where those options are and, with [action], links there (the carrier's tracking page, [TrackingLinks]).
- * The card shows only while Parcel's status says so, and goes when the status moves on.
+ * The card shows while Parcel's status says so, or while the newest update's wording says a delivery
+ * was missed ([looksMissed]), and goes when they move on.
  */
 data class NextStep(
     val title: String,
@@ -16,11 +17,36 @@ data class NextStep(
 
 object NextSteps {
 
+    /**
+     * A carrier's words for a missed delivery. Parcel doesn't always change the status: on 11 Dec
+     * 2026 Ric's Royal Mail parcel was still "In transit" under "Sorry, we tried to deliver your
+     * parcel … To book a redelivery, please choose an option below." Specific phrases only, so
+     * "we'll try to deliver tomorrow" or "due for delivery today" don't count.
+     */
+    private val MISSED_WORDING = Regex(
+        "\\b(?:tried to deliver|attempted (?:to deliver|delivery)|delivery (?:was )?attempted|" +
+            "(?:unsuccessful|failed) delivery attempt|delivery attempt (?:was )?(?:unsuccessful|failed)|" +
+            "missed you|(?:book|arrange|request) (?:a |your )?redelivery|" +
+            "(?:couldn't|could not|were unable to|was unable to) deliver|" +
+            "(?:no one|no-one|nobody) (?:was )?(?:home|in|available))\\b",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * Whether [d] was missed: Parcel says so, or its newest update's wording does (and Parcel
+     * doesn't say delivered, or that there's a problem, which has its own card).
+     */
+    fun looksMissed(d: Delivery): Boolean = when (d.status) {
+        DeliveryStatus.FAILED_ATTEMPT -> true
+        DeliveryStatus.DELIVERED, DeliveryStatus.EXCEPTION -> false
+        else -> d.latestEvent?.text?.let { MISSED_WORDING.containsMatchIn(it) } == true
+    }
+
     /** The card for [d], or null when there's nothing to do. [carrierName] is Parcel's name for the carrier. */
     fun forDelivery(d: Delivery, carrierName: String?, hasLink: Boolean): NextStep? {
         val name = carrierName?.trim()?.takeIf { it.isNotEmpty() }
-        return when (d.status) {
-            DeliveryStatus.FAILED_ATTEMPT -> NextStep(
+        return when {
+            looksMissed(d) -> NextStep(
                 title = "${name ?: "The carrier"} couldn't deliver this",
                 body = if (hasLink) {
                     "Book a redelivery, or choose another way to get it, on ${possessive(name)} website."
@@ -30,7 +56,7 @@ object NextSteps {
                 },
                 action = "Rearrange delivery".takeIf { hasLink },
             )
-            DeliveryStatus.EXCEPTION -> NextStep(
+            d.status == DeliveryStatus.EXCEPTION -> NextStep(
                 title = "There's a problem with this delivery",
                 body = if (hasLink) {
                     "${name ?: "The carrier"} may need something from you. Its website has the details."
@@ -43,9 +69,9 @@ object NextSteps {
         }
     }
 
-    /** The words on a failed-attempt notification's button to the carrier's page; null for other alerts. */
+    /** The words on a missed delivery's notification button to the carrier's page; null for other alerts. */
     fun notificationAction(d: Delivery, hasLink: Boolean): String? =
-        "Rearrange delivery".takeIf { hasLink && d.status == DeliveryStatus.FAILED_ATTEMPT }
+        "Rearrange delivery".takeIf { hasLink && looksMissed(d) }
 
     private fun possessive(name: String?): String = when {
         name == null -> "the carrier's"

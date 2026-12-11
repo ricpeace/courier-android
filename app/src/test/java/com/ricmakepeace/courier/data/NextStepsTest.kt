@@ -6,9 +6,9 @@ import org.junit.Test
 
 class NextStepsTest {
 
-    private fun d(status: DeliveryStatus) = Delivery(
+    private fun d(status: DeliveryStatus, latest: String = "Your item is out for delivery") = Delivery(
         carrierCode = "rm", description = "Wool scarf", status = status, trackingNumber = "AB123456789GB",
-        events = listOf(DeliveryEvent("To book a redelivery, please choose an option below", "2026-12-11 11:42", null, null)),
+        events = listOf(DeliveryEvent(latest, "2026-12-11 11:42", null, null)),
         extraInformation = null, dateExpected = null, dateExpectedEnd = null, timestampExpected = null, timestampExpectedEnd = null,
     )
 
@@ -70,6 +70,37 @@ class NextStepsTest {
             assertNull(status.name, NextSteps.forDelivery(d(status), "Royal Mail", hasLink = true))
             assertNull(status.name, NextSteps.notificationAction(d(status), hasLink = true))
         }
+    }
+
+    @Test
+    fun theWordingCountsWhenParcelHasntCaughtUp() {
+        // Royal Mail's words on Ric's parcel, 11 Dec 2026, while Parcel still said "In transit".
+        val royalMail = "Sorry, we tried to deliver your parcel on Fri 11 Dec but there didn't seem to be anyone in. " +
+            "You need to be 18 or over to take delivery of your parcel. So, if you look under 25, please have your " +
+            "valid passport or driving licence ready. To book a redelivery, please choose an option below."
+        val step = NextSteps.forDelivery(d(DeliveryStatus.IN_TRANSIT, royalMail), "Royal Mail", hasLink = true)
+        assertEquals("Royal Mail couldn't deliver this", step?.title)
+        assertEquals("Rearrange delivery", NextSteps.notificationAction(d(DeliveryStatus.IN_TRANSIT, royalMail), hasLink = true))
+        for (missed in listOf(
+            "To book a redelivery, please choose an option below",
+            "Sorry we missed you", "We attempted delivery but nobody was home", "Delivery attempted",
+            "Unsuccessful delivery attempt", "We were unable to deliver your parcel", "No one was available to sign",
+        )) assertEquals(missed, true, NextSteps.looksMissed(d(DeliveryStatus.OUT_FOR_DELIVERY, missed)))
+    }
+
+    @Test
+    fun otherWordingDoesNot() {
+        for (fine in listOf(
+            "Your item is out for delivery", "We'll try to deliver it tomorrow",
+            "Your parcel arrived at Docklands DO on Fri 11 Dec and is due for delivery today.",
+            "Delivery window 11:00 - 12:00", "Attempting delivery today", "In delivery van",
+        )) assertEquals(fine, false, NextSteps.looksMissed(d(DeliveryStatus.IN_TRANSIT, fine)))
+        // Delivered since, or a problem (its own card): not "missed".
+        assertNull(NextSteps.forDelivery(d(DeliveryStatus.DELIVERED, "Sorry we missed you"), "Royal Mail", true))
+        assertEquals(
+            "There's a problem with this delivery",
+            NextSteps.forDelivery(d(DeliveryStatus.EXCEPTION, "Sorry we missed you"), "Royal Mail", true)?.title,
+        )
     }
 
     @Test
