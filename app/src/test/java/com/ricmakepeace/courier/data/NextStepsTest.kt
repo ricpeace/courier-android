@@ -104,6 +104,24 @@ class NextStepsTest {
     }
 
     @Test
+    fun aBookedRedeliveryEndsIt() {
+        // Royal Mail's next words on Ric's parcel, 11 Dec 2026: they contain "arrange a Redelivery".
+        val royalMail = "As requested, we'll arrange a Redelivery for your item on Sat 12 Dec. You need to be 18 or " +
+            "over to take delivery of your item. Please have your valid passport or driving licence ready."
+        for (status in listOf(DeliveryStatus.IN_TRANSIT, DeliveryStatus.FAILED_ATTEMPT)) {
+            assertNull(status.name, NextSteps.forDelivery(d(status, royalMail), "Royal Mail", hasLink = true))
+            assertNull(status.name, NextSteps.notificationAction(d(status, royalMail), hasLink = true))
+        }
+        for (booked in listOf(
+            "Redelivery booked for Monday", "Your redelivery has been scheduled", "You've booked a redelivery",
+            "We’ll arrange a redelivery", "Your parcel will be redelivered tomorrow", "We'll try again tomorrow",
+            "As requested, we're holding your item at the Docklands DO",
+        )) assertEquals(booked, false, NextSteps.looksMissed(d(DeliveryStatus.FAILED_ATTEMPT, booked)))
+        // Asking for one is still a miss.
+        assertEquals(true, NextSteps.looksMissed(d(DeliveryStatus.IN_TRANSIT, "Please arrange a redelivery online")))
+    }
+
+    @Test
     fun theNotificationButtonIsForAMissedDeliveryWithALink() {
         assertEquals("Rearrange delivery", NextSteps.notificationAction(d(DeliveryStatus.FAILED_ATTEMPT), hasLink = true))
         assertNull(NextSteps.notificationAction(d(DeliveryStatus.FAILED_ATTEMPT), hasLink = false))

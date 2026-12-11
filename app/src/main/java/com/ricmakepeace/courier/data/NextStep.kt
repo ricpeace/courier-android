@@ -6,7 +6,8 @@ package com.ricmakepeace.courier.data
  * ("To book a redelivery, please choose an option below"), which Courier can't show, so this says
  * where those options are and, with [action], links there (the carrier's tracking page, [TrackingLinks]).
  * The card shows while Parcel's status says so, or while the newest update's wording says a delivery
- * was missed ([looksMissed]), and goes when they move on.
+ * was missed ([looksMissed]), and goes when they move on, or when the newest update says a
+ * redelivery is booked.
  */
 data class NextStep(
     val title: String,
@@ -33,13 +34,32 @@ object NextSteps {
     )
 
     /**
-     * Whether [d] was missed: Parcel says so, or its newest update's wording does (and Parcel
-     * doesn't say delivered, or that there's a problem, which has its own card).
+     * A carrier's words for a redelivery that's already booked, or another choice already made. On
+     * 11 Dec 2026 Ric's Royal Mail parcel moved on to "As requested, we'll arrange a Redelivery for
+     * your item on Sat 12 Dec", which also contains "arrange a redelivery", so this is checked first.
      */
-    fun looksMissed(d: Delivery): Boolean = when (d.status) {
-        DeliveryStatus.FAILED_ATTEMPT -> true
-        DeliveryStatus.DELIVERED, DeliveryStatus.EXCEPTION -> false
-        else -> d.latestEvent?.text?.let { MISSED_WORDING.containsMatchIn(it) } == true
+    private val REBOOKED_WORDING = Regex(
+        "\\b(?:as requested|" +
+            "redelivery (?:has been |is |was )?(?:booked|scheduled|arranged|confirmed|requested)|" +
+            "(?:booked|scheduled|arranged|confirmed|requested) (?:a |your )?redelivery|" +
+            "(?:we['’]ll|we will|we['’]re going to|we are going to) (?:arrange|book|make|attempt) (?:a |your )?redelivery|" +
+            "(?:will be|being) redelivered|(?:we['’]ll|we will) (?:try|deliver) again)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * Whether [d] was missed and not yet rearranged: Parcel says so, or its newest update's wording
+     * does (and Parcel doesn't say delivered, or that there's a problem, which has its own card),
+     * unless the newest update says a redelivery is booked. Parcel can keep "failed attempt" after that.
+     */
+    fun looksMissed(d: Delivery): Boolean {
+        val latest = d.latestEvent?.text.orEmpty()
+        if (REBOOKED_WORDING.containsMatchIn(latest)) return false
+        return when (d.status) {
+            DeliveryStatus.FAILED_ATTEMPT -> true
+            DeliveryStatus.DELIVERED, DeliveryStatus.EXCEPTION -> false
+            else -> MISSED_WORDING.containsMatchIn(latest)
+        }
     }
 
     /** The card for [d], or null when there's nothing to do. [carrierName] is Parcel's name for the carrier. */
