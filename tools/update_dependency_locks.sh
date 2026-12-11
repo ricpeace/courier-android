@@ -30,3 +30,4 @@ perl -0pi -e 's|<components>.*</components>|<components>\n   </components>|s' gr
 
 echo
 echo "Rewritten. Check: git diff --stat gradle/verification-metadata.xml app/gradle.lockfile"
+echo "Then: python3 tools/dependency_audit.py"

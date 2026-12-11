@@ -79,6 +79,9 @@ like bug fixes and updated models ([ML Kit terms](https://developers.google.com/
    ```
 
    (Or open the folder in Android Studio and press Run.)
+
+   Before installing a new build, check its libraries for known vulnerabilities:
+   `python3 tools/dependency_audit.py` (see "Updating dependencies").
 5. Open **Courier**, tap **Add API key**, paste the key from web.parcelapp.net → API → Create a Key.
 
 ## Updating dependencies
@@ -93,6 +96,13 @@ tools/update_dependency_locks.sh
 and commit both files with the change. Read the diff first: a new checksum for a version that didn't
 change means the file on the server changed. A Gradle upgrade also needs the new
 `distributionSha256Sum` from `https://services.gradle.org/distributions/gradle-X.Y.Z-bin.zip.sha256`.
+
+`python3 tools/dependency_audit.py` scans both files with [OSV-Scanner](https://google.github.io/osv-scanner/)
+(a pinned release, checked against its sha256). It fails only on a library that ships in the APK
+with a high or critical vulnerability that has a fix; everything else with a fix is listed, including
+the build tools'. Take the fix where you can. If one really can't reach Courier, accept it in
+`tools/dependency_audit_ignore.toml` with a reason and an expiry at most six months ahead. Its
+rules have offline tests: `python3 -m unittest tools/test_dependency_audit.py`.
 
 ## Project layout
 - `data/` — Parcel API client, JSON parsing, cache and rate limiting

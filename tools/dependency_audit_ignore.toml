@@ -1,0 +1,16 @@
+# Findings of the dependency audit (tools/dependency_audit.py) accepted on purpose.
+#
+# Only a high or critical finding with a fix, in a library that ships in the APK, can fail
+# the audit, so only one of those belongs here, and only when it cannot reach Courier as it
+# runs: for example, a flaw in a part of the library the app never calls. "We will fix it
+# later" is not a reason; leave it failing and decide.
+#
+# OSV-Scanner's own format. Every entry needs all three fields: the id the audit prints
+# (an alias works too), a reason of a sentence or more, and an expiry at most six months
+# ahead, after which the finding fails the audit again until someone reads it. An entry
+# that matches nothing fails the audit, so remove it once the fix is in.
+#
+# [[IgnoredVulns]]
+# id = "GHSA-xxxx-xxxx-xxxx"
+# effectiveUntil = 2027-06-01
+# reason = "Why this cannot reach Courier as it runs, in a sentence or more."
