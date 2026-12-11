@@ -30,7 +30,8 @@ accepted risk is removed once it is fixed; one past its date fails until it is r
 OSV-Scanner is a pinned release binary checked against its sha256 before it runs, kept in
 ~/.cache/courier/. Needs the network (the download, once, and the OSV database). Exit 0 when
 nothing blocks; 1 when something blocks or the ignore file is wrong; 2 when the scan could not
-run. Run it before installing on a phone. Its rules are tested in tools/test_dependency_audit.py.
+run. Run it before installing on a phone; .github/workflows/dependency-audit.yml also runs it
+weekly. Its rules are tested in tools/test_dependency_audit.py.
 """
 import argparse
 import datetime

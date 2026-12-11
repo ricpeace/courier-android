@@ -1,0 +1,44 @@
+# Known vulnerabilities in Courier's dependencies, weekly and whenever they change.
+#
+# Courier is sideloaded, so a phone keeps the build it was given until the next install;
+# an advisory published after that install is only seen if something keeps looking. This
+# runs tools/dependency_audit.py, the same script as before an install (README, "Updating
+# dependencies"): it fails on a high or critical vulnerability with a fix in a library that
+# ships in the APK, and names every other finding with a fix on the run's summary page.
+# GitHub emails a failed scheduled run to whoever last changed this file's schedule.
+#
+# Every action is pinned to a full commit SHA, with its version beside it: a tag can be
+# moved to other code (tools/test_workflows.py holds every workflow to this). To update:
+# `gh api repos/OWNER/REPO/git/ref/tags/TAG`, and change the SHA and the comment.
+name: Dependency audit
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"   # Mondays 06:17 UTC
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - app/gradle.lockfile
+      - gradle/verification-metadata.xml
+      - tools/dependency_audit*
+      - tools/test_*.py
+      - .github/workflows/**
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Test the audit's rules and the workflows
+        run: python3 -m unittest discover -s tools -p "test_*.py" -v
+
+      - name: Dependency audit
+        run: python3 tools/dependency_audit.py

@@ -102,7 +102,11 @@ change means the file on the server changed. A Gradle upgrade also needs the new
 with a high or critical vulnerability that has a fix; everything else with a fix is listed, including
 the build tools'. Take the fix where you can. If one really can't reach Courier, accept it in
 `tools/dependency_audit_ignore.toml` with a reason and an expiry at most six months ahead. Its
-rules have offline tests: `python3 -m unittest tools/test_dependency_audit.py`.
+rules have offline tests: `python3 -m unittest discover -s tools -p "test_*.py"`.
+
+GitHub Actions runs the same audit every Monday and whenever the lock or checksum file changes
+(`.github/workflows/dependency-audit.yml`), so an advisory published after an install still shows up.
+GitHub emails a failed run. Actions in any workflow are pinned to a commit SHA, and a test checks that.
 
 ## Project layout
 - `data/` — Parcel API client, JSON parsing, cache and rate limiting
