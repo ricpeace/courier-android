@@ -102,4 +102,13 @@ dependencies {
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test:core:1.7.0")
     androidTestImplementation("junit:junit:4.13.2")
+
+    constraints {
+        // Not used directly: ML Kit's genai-prompt brings Guava 32.0.0 through
+        // kotlinx-coroutines-guava, and 32.0.0 has GHSA-xxph-c9ww-hj94 (fixed in 33.7.2).
+        // Drop this once genai-prompt itself brings 33.7.2 or later.
+        implementation("com.google.guava:guava:33.8.0-android") {
+            because("GHSA-xxph-c9ww-hj94 in the Guava 32.0.0 that genai-prompt brings")
+        }
+    }
 }
