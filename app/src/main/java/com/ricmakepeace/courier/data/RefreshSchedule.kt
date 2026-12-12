@@ -1,5 +1,6 @@
 package com.ricmakepeace.courier.data
 
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 
@@ -42,10 +43,10 @@ object RefreshPlanner {
     private const val MAX_DAYS = 7
 
     /** The periods in which [d] is worth checking every 15 minutes. */
-    fun watchPeriods(d: Delivery): List<ClosedRange<LocalDateTime>> {
-        val start = d.expectedStart ?: return emptyList()
-        val end = d.expectedEnd
-        val startDay = start.dateTime.toLocalDate()
+    fun watchPeriods(d: Delivery, today: LocalDate): List<ClosedRange<LocalDateTime>> {
+        val expected = d.expected(today) ?: return emptyList()
+        val (start, end) = expected
+        val startDay = expected.day
         val endDay = (end?.dateTime?.toLocalDate() ?: startDay).coerceAtLeast(startDay)
 
         if (start.hasTime && endDay == startDay) {
@@ -66,7 +67,7 @@ object RefreshPlanner {
     fun needsCloseWatch(d: Delivery, now: LocalDateTime): Boolean = when (d.status) {
         DeliveryStatus.DELIVERED -> false
         DeliveryStatus.OUT_FOR_DELIVERY -> true
-        else -> watchPeriods(d).any { now in it }
+        else -> watchPeriods(d, now.toLocalDate()).any { now in it }
     }
 
     /**
@@ -105,7 +106,7 @@ object RefreshPlanner {
             return minOf(regular, from.plusMinutes(CLOSE_WATCH_MINUTES))
         }
         // Wake up in time for the next delivery that becomes due, even if the normal check is later.
-        val nextWatch = pending.flatMap(::watchPeriods).map { it.start }.filter { it > now }.minOrNull()
+        val nextWatch = pending.flatMap { watchPeriods(it, now.toLocalDate()) }.map { it.start }.filter { it > now }.minOrNull()
         return if (nextWatch != null) minOf(regular, nextWatch) else regular
     }
 

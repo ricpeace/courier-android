@@ -94,7 +94,6 @@ object TimeInText {
                 false // not a date after all ("2.30", "11.45")
             }
         }
-        fun month(word: String): Int = Month.entries.first { it.name.startsWith(word.take(3).uppercase()) }.value
         return numericDate.findAll(text).any {
             val a = it.groupValues[1].toInt()
             val b = it.groupValues[2].toInt()
@@ -105,6 +104,20 @@ object TimeInText {
             dayMonth.findAll(text).any { other(it.groupValues[1].toInt(), month(it.groupValues[2]), null) } ||
             monthDay.findAll(text).any { other(it.groupValues[2].toInt(), month(it.groupValues[1]), null) }
     }
+
+    /**
+     * Dates written as "12 Dec" or, failing those, "Dec 12", in order, each in the year that puts it
+     * closest to [near]. (All-number dates with a year are already words: [Dates.friendlyDatesIn].)
+     */
+    internal fun datesIn(text: String, near: LocalDate): List<LocalDate> {
+        val found = dayMonth.findAll(text).mapNotNull { Redelivery.nearest(it.groupValues[1].toInt(), month(it.groupValues[2]), near) }.toList()
+        // Not both at once: "12 Dec 10:00" also looks like "Dec 10".
+        return found.ifEmpty {
+            monthDay.findAll(text).mapNotNull { Redelivery.nearest(it.groupValues[2].toInt(), month(it.groupValues[1]), near) }.toList()
+        }
+    }
+
+    private fun month(word: String): Int = Month.entries.first { it.name.startsWith(word.take(3).uppercase()) }.value
 
     /** A time from the groups of [TIME_OR_CLOCK] starting at [i]: hour, minute, am/pm, then hour, minute. */
     private fun time(g: List<String>, i: Int): LocalTime? =

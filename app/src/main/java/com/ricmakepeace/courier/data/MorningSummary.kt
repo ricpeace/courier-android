@@ -63,8 +63,9 @@ object MorningSummary {
             .sortedWith(compareBy(nullsLast()) { NotificationRules.timeToday(it, today)?.start })
 
     private fun expectedOn(d: Delivery, today: LocalDate): Boolean {
-        val first = d.expectedStart?.dateTime?.toLocalDate() ?: return false
-        val last = d.expectedEnd?.dateTime?.toLocalDate()?.takeIf { it >= first } ?: first
+        val expected = d.expected(today) ?: return false
+        val first = expected.day
+        val last = expected.end?.dateTime?.toLocalDate()?.takeIf { it >= first } ?: first
         return today in first..last
     }
 

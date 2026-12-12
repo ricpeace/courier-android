@@ -31,8 +31,8 @@ object Dates {
     /** As [daysUntil], counting from [today]. */
     fun daysUntil(d: Delivery, today: LocalDate): Long? {
         if (d.status == DeliveryStatus.DELIVERED) return null
-        val start = d.expectedStart ?: return if (arrivingTodayUndated(d, today)) 0 else null
-        return ChronoUnit.DAYS.between(today, start.dateTime.toLocalDate())
+        val expected = d.expected(today) ?: return if (arrivingTodayUndated(d, today)) 0 else null
+        return ChronoUnit.DAYS.between(today, expected.day)
     }
 
     /**
@@ -40,7 +40,7 @@ object Dates {
      * update wording gives a time ([NotificationRules.timeToday]). Such parcels sort with today's.
      */
     private fun arrivingTodayUndated(d: Delivery, today: LocalDate): Boolean =
-        d.expectedStart == null && (d.status == DeliveryStatus.OUT_FOR_DELIVERY || NotificationRules.timeToday(d, today) != null)
+        d.expected(today) == null && (d.status == DeliveryStatus.OUT_FOR_DELIVERY || NotificationRules.timeToday(d, today) != null)
 
     /**
      * When it's due or arrived, as in the list's [Dates.expectedText] but short enough for a widget
@@ -52,9 +52,10 @@ object Dates {
             val day = DateParse.parse(d.latestEvent?.date)?.dateTime?.toLocalDate() ?: return null
             return WhenText(shortDay(day, today, delivered = true), "delivered ${spokenDay(day, today, delivered = true)}")
         }
-        val start = d.expectedStart?.dateTime?.toLocalDate()
+        val expected = d.expected(today)
+        val start = expected?.day
             ?: return if (arrivingTodayUndated(d, today)) WhenText("Today", "expected today") else null
-        val end = d.expectedEnd?.dateTime?.toLocalDate()?.takeIf { it > start }
+        val end = expected.end?.dateTime?.toLocalDate()?.takeIf { it > start }
         return when {
             end == null || end < today -> WhenText(shortDay(end ?: start, today), "expected ${spokenDay(end ?: start, today)}")
             start <= today -> WhenText("Until ${shortDay(end, today, midSentence = true)}", "expected by ${spokenDay(end, today, on = false)}")
@@ -129,9 +130,9 @@ object Dates {
             val from = t.start.format(timeFormat)
             return "Expected today, " + (t.end?.let { "$from – ${it.format(timeFormat)}" } ?: from)
         }
-        val start = d.expectedStart ?: return d.dateExpected?.let { "Expected $it" }
-        val end = d.expectedEnd
-        val startDay = start.dateTime.toLocalDate()
+        val expected = d.expected(today) ?: return d.dateExpected?.let { "Expected $it" }
+        val (start, end) = expected
+        val startDay = expected.day
         val day = dayName(startDay, today)
         return when {
             end != null && end.dateTime.toLocalDate() != startDay ->

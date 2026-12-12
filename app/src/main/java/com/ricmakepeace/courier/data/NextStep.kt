@@ -54,13 +54,20 @@ object NextSteps {
      */
     fun looksMissed(d: Delivery): Boolean {
         val latest = d.latestEvent?.text.orEmpty()
-        if (REBOOKED_WORDING.containsMatchIn(latest)) return false
+        if (saysRebooked(latest)) return false
         return when (d.status) {
             DeliveryStatus.FAILED_ATTEMPT -> true
             DeliveryStatus.DELIVERED, DeliveryStatus.EXCEPTION -> false
-            else -> MISSED_WORDING.containsMatchIn(latest)
+            else -> saysMissed(latest)
         }
     }
+
+    internal fun saysMissed(text: String): Boolean = MISSED_WORDING.containsMatchIn(text) && !saysRebooked(text)
+
+    internal fun saysRebooked(text: String): Boolean = REBOOKED_WORDING.containsMatchIn(text)
+
+    /** Where in [text] the words for a booked redelivery start; null when there are none. */
+    internal fun rebookedAt(text: String): Int? = REBOOKED_WORDING.find(text)?.range?.first
 
     /** The card for [d], or null when there's nothing to do. [carrierName] is Parcel's name for the carrier. */
     fun forDelivery(d: Delivery, carrierName: String?, hasLink: Boolean): NextStep? {

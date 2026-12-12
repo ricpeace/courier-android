@@ -47,7 +47,7 @@ object NotificationRules {
     const val JOURNEY_MAX = 300
     val JOURNEY_POINTS = listOf(100, 200)
 
-    fun alertFor(old: Delivery, new: Delivery, level: NotifyLevel): Alert? {
+    fun alertFor(old: Delivery, new: Delivery, level: NotifyLevel, today: LocalDate = LocalDate.now()): Alert? {
         val statusChanged = old.status != new.status
         val newEvent = new.latestEvent != null && new.latestEvent != old.latestEvent
         if (statusChanged || newEvent) {
@@ -66,18 +66,21 @@ object NotificationRules {
         // Nothing above to tell: a moved date is still news (Tuesday became Thursday, often with no
         // scan at all), though not a key moment.
         if (level == NotifyLevel.KEY) return null
-        return expectedDayMovedFrom(old, new)?.let { Alert(new, AlertKind.MINOR, dateMovedFrom = it) }
+        return expectedDayMovedFrom(old, new, today)?.let { Alert(new, AlertKind.MINOR, dateMovedFrom = it) }
     }
 
     /**
      * The day [old] was expected, when [new] is expected on a different one. Null for a new time on
      * the same day (carriers adjust windows often: too noisy), for a date appearing or going, and
-     * once it's delivered.
+     * once it's delivered. Nor for falling back to Parcel's unchanged date because the update that
+     * gave a redelivery's day ([Redelivery]) has gone: some carriers only pass on their latest one.
      */
-    private fun expectedDayMovedFrom(old: Delivery, new: Delivery): LocalDate? {
+    private fun expectedDayMovedFrom(old: Delivery, new: Delivery, today: LocalDate): LocalDate? {
         if (new.status == DeliveryStatus.DELIVERED) return null
-        val was = old.expectedStart?.dateTime?.toLocalDate() ?: return null
-        val now = new.expectedStart?.dateTime?.toLocalDate() ?: return null
+        val was = old.expected(today)?.day ?: return null
+        val now = new.expected(today)?.day ?: return null
+        val parcelMoved = old.expectedStart?.dateTime?.toLocalDate() != new.expectedStart?.dateTime?.toLocalDate()
+        if (!parcelMoved && Redelivery.day(new, today) == null) return null
         return was.takeIf { it != now }
     }
 
@@ -186,13 +189,14 @@ object NotificationRules {
      * day ("now arriving tomorrow").
      */
     fun timeToday(d: Delivery, today: LocalDate): TimeToday? {
-        d.expectedStart?.takeIf { it.hasTime && it.dateTime.toLocalDate() == today }?.let { start ->
-            val end = d.expectedEnd?.takeIf { it.hasTime && it.dateTime.toLocalDate() == today && it.dateTime > start.dateTime }
+        val expected = d.expected(today)
+        expected?.start?.takeIf { it.hasTime && it.dateTime.toLocalDate() == today }?.let { start ->
+            val end = expected.end?.takeIf { it.hasTime && it.dateTime.toLocalDate() == today && it.dateTime > start.dateTime }
             return TimeToday(start.dateTime, end?.dateTime)
         }
         if (d.status !in WORDING_STATUSES) return null
-        // Parcel's estimate is for a later day: the wording's window is likely about that day too.
-        if (d.expectedStart?.dateTime?.toLocalDate()?.isAfter(today) == true) return null
+        // It's due on a later day: the wording's window is likely about that day too.
+        if (expected?.day?.isAfter(today) == true) return null
         for ((i, e) in d.events.withIndex()) {
             if (DateParse.parse(e.date)?.dateTime?.toLocalDate() != today) continue
             if (TimeInText.namesAnotherDay(e.text, today)) return null
@@ -209,7 +213,7 @@ object NotificationRules {
     fun expectedShort(d: Delivery, today: LocalDate, is24Hour: Boolean): String? {
         if (d.status == DeliveryStatus.DELIVERED) return null
         timeWindowToday(d, today, is24Hour)?.let { return it }
-        val date = d.expectedStart?.dateTime?.toLocalDate() ?: return null
+        val date = d.expected(today)?.day ?: return null
         return when {
             date == today -> "due today"
             date == today.plusDays(1) -> "due tomorrow"
@@ -233,7 +237,7 @@ object NotificationRules {
             ?.let { e -> listOfNotNull(e.text.takeIf { it.isNotBlank() }, e.location).joinToString(" · ") }
             ?.takeIf { it.isNotBlank() }
         val expected = Dates.expectedText(d, today)?.takeIf { d.status != DeliveryStatus.DELIVERED }
-        val newDay = d.expectedStart?.dateTime?.toLocalDate()
+        val newDay = d.expected(today)?.day
         if (alert.dateMovedFrom != null && newDay != null) {
             val line = "Now expected ${Dates.dayName(newDay, today)}"
             // The full estimate (time, or a range of days) takes the first line's place, so the date is said once.
