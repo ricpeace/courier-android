@@ -73,14 +73,14 @@ object NotificationRules {
      * The day [old] was expected, when [new] is expected on a different one. Null for a new time on
      * the same day (carriers adjust windows often: too noisy), for a date appearing or going, and
      * once it's delivered. Nor for falling back to Parcel's unchanged date because the update that
-     * gave a redelivery's day ([Redelivery]) has gone: some carriers only pass on their latest one.
+     * gave a redelivery's day ([WordedDay]) has gone: some carriers only pass on their latest one.
      */
     private fun expectedDayMovedFrom(old: Delivery, new: Delivery, today: LocalDate): LocalDate? {
         if (new.status == DeliveryStatus.DELIVERED) return null
         val was = old.expected(today)?.day ?: return null
         val now = new.expected(today)?.day ?: return null
         val parcelMoved = old.expectedStart?.dateTime?.toLocalDate() != new.expectedStart?.dateTime?.toLocalDate()
-        if (!parcelMoved && Redelivery.day(new, today) == null) return null
+        if (!parcelMoved && WordedDay.day(new, today) == null) return null
         return was.takeIf { it != now }
     }
 

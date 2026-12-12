@@ -110,10 +110,10 @@ object TimeInText {
      * closest to [near]. (All-number dates with a year are already words: [Dates.friendlyDatesIn].)
      */
     internal fun datesIn(text: String, near: LocalDate): List<LocalDate> {
-        val found = dayMonth.findAll(text).mapNotNull { Redelivery.nearest(it.groupValues[1].toInt(), month(it.groupValues[2]), near) }.toList()
+        val found = dayMonth.findAll(text).mapNotNull { WordedDay.nearest(it.groupValues[1].toInt(), month(it.groupValues[2]), near) }.toList()
         // Not both at once: "12 Dec 10:00" also looks like "Dec 10".
         return found.ifEmpty {
-            monthDay.findAll(text).mapNotNull { Redelivery.nearest(it.groupValues[2].toInt(), month(it.groupValues[1]), near) }.toList()
+            monthDay.findAll(text).mapNotNull { WordedDay.nearest(it.groupValues[2].toInt(), month(it.groupValues[1]), near) }.toList()
         }
     }
 

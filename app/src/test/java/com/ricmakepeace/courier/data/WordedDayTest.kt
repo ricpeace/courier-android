@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 
-class RedeliveryTest {
+class WordedDayTest {
     private val fri = LocalDate.of(2026, 12, 11)
     private val sat = LocalDate.of(2026, 12, 12)
 
@@ -56,11 +56,11 @@ class RedeliveryTest {
     fun laterScansKeepItUntilItsMissedAgain() {
         val booked = royalMail to "2026-12-11 17:00"
         val depot = "Item received at Docklands DO" to "2026-12-11 19:00"
-        assertEquals(sat, Redelivery.day(d(depot, booked, missed to "2026-12-11 11:42"), fri))
-        assertNull(Redelivery.day(d(missed to "2026-12-12 11:00", booked), sat))
-        assertNull(Redelivery.day(d(depot, missed to "2026-12-12 11:00", booked), sat))
+        assertEquals(sat, WordedDay.day(d(depot, booked, missed to "2026-12-11 11:42"), fri))
+        assertNull(WordedDay.day(d(missed to "2026-12-12 11:00", booked), sat))
+        assertNull(WordedDay.day(d(depot, missed to "2026-12-12 11:00", booked), sat))
         for (status in listOf(DeliveryStatus.DELIVERED, DeliveryStatus.READY_FOR_PICKUP, DeliveryStatus.EXCEPTION)) {
-            assertNull(status.name, Redelivery.day(d(booked, status = status), fri))
+            assertNull(status.name, WordedDay.day(d(booked, status = status), fri))
         }
         // Out for delivery is today, whatever was booked before; but a newer booking for tomorrow isn't.
         assertEquals(0L, Dates.daysUntil(d(depot, booked, status = DeliveryStatus.OUT_FOR_DELIVERY), sat.plusDays(2)))
@@ -69,7 +69,7 @@ class RedeliveryTest {
 
     @Test
     fun otherWaysOfSayingIt() {
-        fun day(text: String, written: LocalDate? = fri) = Redelivery.dayIn(text, written, fri)
+        fun day(text: String, written: LocalDate? = fri) = WordedDay.dayIn(text, written, fri)
         val mon = LocalDate.of(2026, 12, 14)
         assertEquals(mon, day("Your redelivery has been scheduled for 14th December"))
         assertEquals(mon, day("Redelivery booked: Dec 14"))
@@ -85,6 +85,29 @@ class RedeliveryTest {
         assertNull(day("As requested, we're holding your item for delivery until Sat 19 Dec"))
         assertNull(day("As requested, we'll keep your item. Delivery ends on Sat 19 Dec"))
         assertNull(day("Your item is due for delivery on Sat 12 Dec"))
+    }
+
+    @Test
+    fun dueForDeliveryTodayIsToday() {
+        // What replaced the booking on Ric's parcel on the morning of 12 Dec 2026.
+        val royalMail = "Item received Docklands DO, due delivery today, Your Item was received by Docklands DO on Sat 12 Dec " +
+            "and is now due for delivery today. You need to be 18 or over to take delivery or collect your parcel."
+        for (date in listOf("", "2026-12-12 07:40:00")) {
+            assertEquals(date, 0L, Dates.daysUntil(d(royalMail to date), sat))
+            assertEquals(date, "Expected today", Dates.expectedText(d(royalMail to date), sat))
+            // Yesterday's "today" isn't today's.
+            assertNull(date, Dates.daysUntil(d(royalMail to date), sat.plusDays(1)))
+        }
+        assertEquals(sat, d(royalMail to "", expected = "2026-12-11").expected(sat)?.day)
+        for (text in listOf("Your parcel will be delivered today", "We'll deliver your parcel today", "Arriving later today")) {
+            assertEquals(text, sat, WordedDay.day(d(text to "2026-12-12 08:00"), sat))
+            assertNull(text, WordedDay.day(d(text to ""), sat)) // whose today?
+        }
+        for (text in listOf("Your parcel will not be delivered today", "It isn't due for delivery today", "Arrived at depot today", "Delivery attempted today")) {
+            assertNull(text, WordedDay.day(d(text to "2026-12-12 08:00"), sat))
+        }
+        // Missed later the same day.
+        assertNull(WordedDay.day(d(missed to "2026-12-12 13:00", royalMail to "2026-12-12 07:40"), sat))
     }
 
     @Test
