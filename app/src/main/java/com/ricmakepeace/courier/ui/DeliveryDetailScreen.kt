@@ -434,7 +434,7 @@ private fun TimelineRow(event: DeliveryEvent, zone: ZoneId?, isFirst: Boolean, i
             }
             if (link != null) {
                 // Lined up with the text above: the button's own padding hangs into the margin.
-                TextButton(onClick = onLink, shapes = ButtonDefaults.shapes(), modifier = Modifier.offset(x = (-12).dp)) {
+                TextButton(onClick = onLink, shapes = ButtonDefaults.shapes(), modifier = Modifier.offset(x = (-16).dp)) {
                     Text(link, Modifier.weight(1f, fill = false))
                     Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                     Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
