@@ -80,7 +80,7 @@ fun DeliveryListScreen(
     val today = LocalDate.now()
     val (active, delivered) = remember(state.visibleDeliveries, today) {
         val (done, open) = state.visibleDeliveries.map { ListEntry(it, today) }.partition { it.delivery.status == DeliveryStatus.DELIVERED }
-        // Today's, overdue, then soonest first; deliveries without a date keep Parcel's order at the end.
+        // Missed, today's, overdue, then soonest first; deliveries without a date keep Parcel's order at the end.
         open.sortedBy { it.order } to done
     }
     // As on the detail screen, the title is a heading at the top of the list, level with a parcel's

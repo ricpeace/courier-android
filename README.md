@@ -67,7 +67,17 @@ like bug fixes and updated models ([ML Kit terms](https://developers.google.com/
 - 20 new deliveries a day
 - Data is whatever Parcel's server last fetched from the carrier
 
-## Install on your phone
+## Get Courier
+1. On your Android phone or tablet (Android 8 or later, 64-bit ARM, as nearly all are), open the
+   [latest release](https://github.com/ricpeace/courier-android/releases/latest) and download the `.apk` file.
+2. Open it. The first time, Android asks you to allow installs from your browser.
+3. Open **Courier**, tap **Add API key**, and paste the key from web.parcelapp.net → API → Create a Key
+   (this needs your own Parcel Premium subscription).
+
+Updates aren't automatic: install the newer `.apk` over the old one, which keeps your settings.
+Settings → About shows the version you have.
+
+## Build and install from a Mac
 1. On the phone: Settings → About phone → tap **Build number** 7 times (turns on Developer options).
 2. Settings → System → Developer options → turn on **USB debugging**.
 3. Plug the phone into the Mac and accept the "Allow USB debugging?" prompt.
@@ -91,6 +101,17 @@ password. **Keep a backup of both files**: without them no build can update an i
 Without them (in someone else's clone) release builds use that computer's debug key instead.
 
 Settings → About shows which commit a device's build came from.
+
+## Making a release
+Raise `versionName`, commit and push. Then, with nothing uncommitted:
+
+```
+python3 tools/dependency_audit.py && ./gradlew testDebugUnitTest lintDebug assembleRelease
+cp app/build/outputs/apk/release/app-release.apk courier-1.1.apk
+gh release create v1.1 courier-1.1.apk --draft --target main --title "Courier 1.1" --notes "What changed"
+```
+
+Check the draft on GitHub, then publish it.
 
 ## Updating dependencies
 Every file Gradle downloads is checked against a sha256 in `gradle/verification-metadata.xml`, and

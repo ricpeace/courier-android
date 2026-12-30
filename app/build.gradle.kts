@@ -27,7 +27,7 @@ android {
         targetSdk = 37
         // Goes up with every commit, so Android never takes an older build for an update.
         versionCode = git("rev-list", "--count", "HEAD")?.toIntOrNull() ?: 1
-        versionName = "1.0"
+        versionName = "1.1"
         // Shown in Settings; "+" when built with uncommitted changes.
         val commit = (git("rev-parse", "--short=7", "HEAD") ?: "unknown") +
             if (git("status", "--porcelain", "--untracked-files=no") != null) "+" else ""

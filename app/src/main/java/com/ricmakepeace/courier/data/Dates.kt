@@ -43,10 +43,11 @@ object Dates {
     }
 
     /**
-     * The lists' order: those due today, then a range of days that includes today, then overdue ones
+     * The lists' order: missed ones, which need the user to act ([NextSteps.looksMissed]), those due today, then a range of days that includes today, then overdue ones
      * (the most recent first: they could come any day), then the days ahead, and no date at the end.
      */
     fun dueOrder(d: Delivery, today: LocalDate): Long {
+        if (NextSteps.looksMissed(d)) return -1
         val days = daysUntil(d, today) ?: return Long.MAX_VALUE
         return when {
             days > 0 -> 1 + OVERDUE_MAX + days

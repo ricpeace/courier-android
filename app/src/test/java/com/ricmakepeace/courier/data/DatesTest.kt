@@ -41,6 +41,13 @@ class DatesTest {
         assertEquals(null, Dates.expectedText(parcel("2026-12-29", status = DeliveryStatus.READY_FOR_PICKUP), today))
     }
 
+    @Test fun aMissedDeliveryComesFirstUntilItsRebooked() {
+        val today = LocalDate.of(2026, 12, 30)
+        fun first(update: String) = Digest.activeInOrder(listOf(parcel("2026-12-30"), parcel(null, update = update)), today).first().description
+        assertEquals("null", first("Sorry we missed you"))
+        assertEquals("2026-12-30", first("Redelivery booked for 2 Jan"))
+    }
+
     @Test fun aRangeOfDaysCountsAsTodayOnEachOfThem() {
         val range = parcel("2026-12-29", "2026-12-31")
         assertEquals(listOf(1L, 0L, 0L, 0L, -1L), (28..32).map { Dates.daysUntil(range, LocalDate.of(2026, 12, 1).plusDays(it - 1L)) })
