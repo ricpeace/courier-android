@@ -68,7 +68,7 @@ object Digest {
             DigestFact(
                 name = shortTexts[d.description] ?: d.description,
                 fullName = d.description,
-                status = d.status,
+                status = NextSteps.shownStatus(d),
                 whenSpoken = Dates.shortWhen(d, today)?.spoken,
             )
         }

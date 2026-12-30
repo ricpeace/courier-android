@@ -115,6 +115,20 @@ object NextSteps {
         }
     }
 
+    /** "Choose an option below", "using the button below": about the carrier's own page, not Courier. */
+    private val POINTS_BELOW = Regex(
+        "\\b(?:options?|buttons?|links?|choices?|choose|select|click|tap)\\b[^.!?]*\\bbelow\\b|\\bbelow (?:options?|buttons?|links?)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * The link under [update] when its wording points at something only the carrier's page has; null
+     * otherwise. [update] stays as the carrier wrote it.
+     */
+    fun linkUnder(update: String, carrierName: String?, hasLink: Boolean): String? =
+        "See the options on ${possessive(carrierName?.trim()?.takeIf { it.isNotEmpty() })} website"
+            .takeIf { hasLink && POINTS_BELOW.containsMatchIn(update) }
+
     /** The words on a missed delivery's notification button to the carrier's page; null for other alerts. */
     fun notificationAction(d: Delivery, hasLink: Boolean): String? =
         "Rearrange delivery".takeIf { hasLink && looksMissed(d) }

@@ -109,6 +109,17 @@ class NextStepsTest {
     }
 
     @Test
+    fun anUpdateThatPointsBelowGetsALink() {
+        val royalMail = "Sorry, we tried to deliver your parcel. To book a redelivery, please choose an option below."
+        assertEquals("See the options on Royal Mail's website", NextSteps.linkUnder(royalMail, "Royal Mail", hasLink = true))
+        assertEquals("See the options on the carrier's website", NextSteps.linkUnder("Use the link below to pay", null, hasLink = true))
+        assertNull(NextSteps.linkUnder(royalMail, "Royal Mail", hasLink = false))
+        for (fine in listOf("Out for delivery", "Kept below 5 degrees", "Choose a slot. Temperatures are below zero")) {
+            assertNull(fine, NextSteps.linkUnder(fine, "Royal Mail", hasLink = true))
+        }
+    }
+
+    @Test
     fun aBookedRedeliveryEndsIt() {
         // Royal Mail's next words on Ric's parcel, 11 Dec 2026: they contain "arrange a Redelivery".
         val royalMail = "As requested, we'll arrange a Redelivery for your item on Sat 12 Dec. You need to be 18 or " +

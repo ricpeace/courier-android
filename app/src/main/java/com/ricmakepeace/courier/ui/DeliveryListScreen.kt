@@ -56,6 +56,7 @@ import com.ricmakepeace.courier.UiState
 import com.ricmakepeace.courier.data.Dates
 import com.ricmakepeace.courier.data.Delivery
 import com.ricmakepeace.courier.data.DeliveryStatus
+import com.ricmakepeace.courier.data.NextSteps
 import com.ricmakepeace.courier.data.WhenText
 import java.time.LocalDate
 
@@ -207,6 +208,7 @@ private fun DeliveryRow(
     onClick: () -> Unit,
 ) {
     val d = entry.delivery
+    val status = NextSteps.shownStatus(d)
     val days = entry.daysUntil?.takeIf { it >= 0 }
     val onCard = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface
     val interaction = remember { MutableInteractionSource() }
@@ -218,7 +220,7 @@ private fun DeliveryRow(
         shapes = shapes,
         supportingContent = {
             Column {
-                val update = d.latestEvent?.text?.takeIf { it.isNotBlank() } ?: d.status.label
+                val update = d.latestEvent?.text?.takeIf { it.isNotBlank() } ?: status.label
                 FittingText(update, shortTexts[update], maxLines = 2)
                 entry.whenText?.let {
                     Text(
@@ -231,8 +233,8 @@ private fun DeliveryRow(
                 }
             }
         },
-        leadingContent = { StatusIcon(d.status) },
-        trailingContent = days?.let { { DaysBadge(it, d.status, selected) } },
+        leadingContent = { StatusIcon(status) },
+        trailingContent = days?.let { { DaysBadge(it, status, selected) } },
         colors = segmentColors(selected),
         interactionSource = interaction,
         // Role.Button so TalkBack says what a double tap does.

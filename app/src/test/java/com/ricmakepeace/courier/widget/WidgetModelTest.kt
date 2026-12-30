@@ -212,6 +212,12 @@ class WidgetModelTest {
         assertEquals("Sun", afterMidnight.lastDelivered?.whenShort) // a past weekday is clear for a delivered one
     }
 
+    @Test fun aMissInTheWordingShowsAsAFailedAttempt() {
+        val row = build(input(listOf(delivery("Shoes", latest = "Sorry we missed you")))).active.single()
+        assertEquals(DeliveryStatus.FAILED_ATTEMPT, row.status)
+        assertTrue(row.description, "Delivery attempt failed" in row.description)
+    }
+
     @Test fun shortWhenCoversRangesAndPastDates() {
         val today = LocalDate.of(2026, 11, 16)
         fun w(start: String?, end: String? = null, status: DeliveryStatus = DeliveryStatus.IN_TRANSIT) =

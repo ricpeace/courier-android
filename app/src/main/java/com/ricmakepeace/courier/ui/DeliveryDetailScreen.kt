@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -161,6 +162,11 @@ fun DeliveryDetailScreen(
             return@Scaffold
         }
         val context = LocalContext.current
+        val uri = LocalUriHandler.current
+        val trackingLink = TrackingLinks.url(delivery.carrierCode, delivery.trackingNumber)
+        val openTrackingPage: () -> Unit = {
+            if (trackingLink != null && runCatching { uri.openUri(trackingLink) }.isFailure) onMessage("Couldn't open a browser")
+        }
         BoxWithConstraints {
             // On a tablet the history would otherwise run the whole width of the pane. Phones,
             // even on their side, keep the full width they always had.
@@ -192,12 +198,8 @@ fun DeliveryDetailScreen(
                                 if (Build.VERSION.SDK_INT < 33) onMessage("Tracking number copied")
                             },
                         )
-                        val link = TrackingLinks.url(delivery.carrierCode, delivery.trackingNumber)
-                        NextSteps.forDelivery(delivery, carrierName, hasLink = link != null)?.let { step ->
-                            val uri = LocalUriHandler.current
-                            NextStepCard(step, onAction = {
-                                if (link != null && runCatching { uri.openUri(link) }.isFailure) onMessage("Couldn't open a browser")
-                            })
+                        NextSteps.forDelivery(delivery, carrierName, hasLink = trackingLink != null)?.let { step ->
+                            NextStepCard(step, onAction = openTrackingPage)
                         }
                     }
                 }
@@ -222,7 +224,12 @@ fun DeliveryDetailScreen(
                     itemsIndexed(shown, key = { i, _ -> "event-$i" }) { i, event ->
                         // One card for the whole history, so the line runs unbroken from stop to stop.
                         GroupCard(index = i, count = cards, joined = true, modifier = Modifier.animateItem(fade, move, fade)) {
-                            TimelineRow(event, scanZones[event], isFirst = i == 0, isLast = i == shown.lastIndex, accent = delivery.status.color)
+                            TimelineRow(
+                                event, scanZones[event], isFirst = i == 0, isLast = i == shown.lastIndex, accent = NextSteps.shownStatus(delivery).color,
+                                // Only under the newest: an older update's options have gone.
+                                link = if (i == 0) NextSteps.linkUnder(event.text, carrierName, hasLink = trackingLink != null) else null,
+                                onLink = openTrackingPage,
+                            )
                         }
                     }
                     if (expandable) {
@@ -360,9 +367,10 @@ private fun NextStepCard(step: NextStep, onAction: () -> Unit) {
 /**
  * One update: date and time, then the place (if known), then what happened, on the timeline line.
  * [zone] is the scan's time zone, if known, for labelling the time when it isn't the phone's.
+ * [link] is a button under it, to the carrier's page ([NextSteps.linkUnder]).
  */
 @Composable
-private fun TimelineRow(event: DeliveryEvent, zone: ZoneId?, isFirst: Boolean, isLast: Boolean, accent: Color) {
+private fun TimelineRow(event: DeliveryEvent, zone: ZoneId?, isFirst: Boolean, isLast: Boolean, accent: Color, link: String? = null, onLink: () -> Unit = {}) {
     val line = MaterialTheme.colorScheme.outlineVariant
     val dot = MaterialTheme.colorScheme.outline
     Row(
@@ -423,6 +431,14 @@ private fun TimelineRow(event: DeliveryEvent, zone: ZoneId?, isFirst: Boolean, i
                         .background(MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.shapes.small)
                         .padding(horizontal = 8.dp, vertical = 4.dp),
                 )
+            }
+            if (link != null) {
+                // Lined up with the text above: the button's own padding hangs into the margin.
+                TextButton(onClick = onLink, shapes = ButtonDefaults.shapes(), modifier = Modifier.offset(x = (-12).dp)) {
+                    Text(link, Modifier.weight(1f, fill = false))
+                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+                }
             }
         }
     }

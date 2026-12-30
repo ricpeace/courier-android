@@ -1,5 +1,6 @@
 package com.ricmakepeace.courier.widget
 
+import com.ricmakepeace.courier.data.NextSteps
 import com.ricmakepeace.courier.data.Dates
 import com.ricmakepeace.courier.data.DateParse
 import com.ricmakepeace.courier.data.Delivery
@@ -132,21 +133,22 @@ object WidgetModels {
     }
 
     internal fun row(d: Delivery, shortTexts: Map<String, String>, today: LocalDate): WidgetRow {
-        val update = d.latestEvent?.text?.takeIf { it.isNotBlank() } ?: d.status.label
+        val status = NextSteps.shownStatus(d)
+        val update = d.latestEvent?.text?.takeIf { it.isNotBlank() } ?: status.label
         val whenText = Dates.shortWhen(d, today)
         val name = shortTexts[d.description] ?: d.description
         val shownUpdate = shortTexts[update] ?: update
         val description = listOfNotNull(
             spokenText(name, d.description),
-            d.status.label,
+            status.label,
             whenText?.spoken?.replaceFirstChar { it.uppercaseChar() },
-            update.takeIf { it != d.status.label }?.let { spokenText(shownUpdate, it) },
+            update.takeIf { it != status.label }?.let { spokenText(shownUpdate, it) },
         ).joinToString(". ")
         return WidgetRow(
             id = d.id,
             name = name,
             update = shownUpdate,
-            status = d.status,
+            status = status,
             whenShort = whenText?.short,
             description = description,
         )
