@@ -53,6 +53,9 @@ object CarrierDetector {
         return codes.toList()
     }
 
+    /** [tracking] as carriers want it: they print it in groups ("VJ 6854 9628 9GB"), but the spaces aren't part of it. */
+    fun withoutSpaces(tracking: String): String = tracking.filterNot { it.isWhitespace() || it == '\u00A0' }
+
     /** [guess], limited to carriers Parcel currently supports. */
     fun guess(tracking: String, carriers: List<Carrier>): List<Carrier> {
         val byCode = carriers.associateBy { it.code }

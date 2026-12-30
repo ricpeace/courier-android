@@ -214,12 +214,12 @@ object TrackingLinks {
     /** The carrier's tracking page for [trackingNumber]; null if we don't know the carrier's site. */
     fun url(carrierCode: String, trackingNumber: String): String? {
         val code = carrierCode.lowercase()
-        val number = trackingNumber.trim().takeIf { it.isNotEmpty() } ?: return null
+        val number = CarrierDetector.withoutSpaces(trackingNumber).takeIf { it.isNotEmpty() } ?: return null
         amazonRetailDomains[code]?.let { domain ->
             val store = "https://www.$domain/gp"
             return if (amazonOrderNumber.matches(number)) "$store/your-account/order-details?orderID=$number" else "$store/css/order-history"
         }
         val template = templates[code] ?: return null
-        return template.replace(N, URLEncoder.encode(number, "UTF-8").replace("+", "%20"))
+        return template.replace(N, URLEncoder.encode(number, "UTF-8"))
     }
 }

@@ -14,8 +14,13 @@ class TrackingLinksTest {
     }
 
     @Test fun encodesOddCharacters() {
-        val url = TrackingLinks.url("myher", "H01 ABC&x=1")!!
-        assertEquals("https://www.evri.com/track/parcel/H01%20ABC%26x%3D1/details", url)
+        val url = TrackingLinks.url("myher", "H01ABC&x=1")!!
+        assertEquals("https://www.evri.com/track/parcel/H01ABC%26x%3D1/details", url)
+    }
+
+    @Test fun spacesFromThePrintedNumberAreDropped() {
+        assertEquals("https://www.royalmail.com/track-your-item#/tracking-results/VJ685496289GB", TrackingLinks.url("rm", "VJ 6854\u00A09628 9GB"))
+        assertEquals("026-2044845-2997912", CarrierDetector.withoutSpaces(" 026-2044845-2997912\n"))
     }
 
     @Test fun unknownCarrierOrBlankNumberGivesNoLink() {

@@ -176,7 +176,7 @@ fun AddDeliveryScreen(
         val c = carrier ?: return
         onSubmit(
             NewDelivery(
-                trackingNumber = tracking.trim(),
+                trackingNumber = CarrierDetector.withoutSpaces(tracking),
                 carrierCode = c.code,
                 description = description.trim(),
                 postcode = postcode.trim().takeIf { c.showsPostcode && it.isNotEmpty() },
