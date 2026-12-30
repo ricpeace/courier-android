@@ -64,9 +64,7 @@ object MorningSummary {
 
     private fun expectedOn(d: Delivery, today: LocalDate): Boolean {
         val expected = d.expected(today) ?: return false
-        val first = expected.day
-        val last = expected.end?.dateTime?.toLocalDate()?.takeIf { it >= first } ?: first
-        return today in first..last
+        return today in expected.day..expected.lastDay
     }
 
     /**

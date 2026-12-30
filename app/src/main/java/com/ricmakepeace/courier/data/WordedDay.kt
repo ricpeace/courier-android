@@ -6,6 +6,9 @@ import java.time.temporal.ChronoUnit
 /** When a delivery is due: Parcel's estimate, or the day the carrier's wording gives. [end] only when there's a window or range. */
 data class Expected(val start: DateParse.Parsed, val end: DateParse.Parsed?) {
     val day: LocalDate get() = start.dateTime.toLocalDate()
+
+    /** The last day of a range of days; otherwise [day]. */
+    val lastDay: LocalDate get() = end?.dateTime?.toLocalDate()?.coerceAtLeast(day) ?: day
 }
 
 /**

@@ -91,8 +91,8 @@ class WidgetModelTest {
 
     @Test fun activeSoonestFirstUndatedLastDeliveredLeftOut() {
         val m = build(input(listOf(undated, books, lamp, far, grinder, shoes)))
-        assertEquals(listOf("Coffee grinder", "Running shoes", "Paperback books", "Sofa", "Mystery box"), m.active.map { it.name })
-        assertEquals(listOf("Until Thu", "Today", "Sat", "30 Nov", null), m.active.map { it.whenShort })
+        assertEquals(listOf("Running shoes", "Coffee grinder", "Paperback books", "Sofa", "Mystery box"), m.active.map { it.name })
+        assertEquals(listOf("Today", "Until Thu", "Sat", "30 Nov", null), m.active.map { it.whenShort })
     }
 
     @Test fun subtitleCountsWhatsOnTheWayAndWhenItWasUpdated() {

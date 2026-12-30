@@ -22,6 +22,45 @@ class DatesTest {
     private val today = LocalDate.of(2026, 11, 14)
     private val nine = LocalTime.of(9, 5)
 
+    private fun parcel(expected: String?, end: String? = null, status: DeliveryStatus = DeliveryStatus.IN_TRANSIT, update: String = "Scan") = Delivery(
+        "rm", "$expected", status, "$expected-$end", listOf(DeliveryEvent(update, "2026-12-28 08:00:00", null, null)),
+        null, expected, end, null, null,
+    )
+
+    @Test fun todaysComeFirstThenOverdueThenTheDaysAhead() {
+        val today = LocalDate.of(2026, 12, 30)
+        val all = listOf(null, "2027-01-02", "2026-12-10", "2026-12-31", "2026-12-29", "2026-12-30").map { parcel(it) }
+        assertEquals(
+            listOf("2026-12-30", "2026-12-29", "2026-12-10", "2026-12-31", "2027-01-02", "null"),
+            Digest.activeInOrder(all, today).map { it.description },
+        )
+        assertEquals("Was due Thu 10 Dec", Dates.expectedText(parcel("2026-12-10"), today))
+        assertEquals("Was due Tue 29 Dec", Dates.expectedText(parcel("2026-12-27", "2026-12-29"), today))
+        assertEquals("was due yesterday", Dates.shortWhen(parcel("2026-12-29"), today)?.spoken)
+        // It came: the day it was due says nothing.
+        assertEquals(null, Dates.expectedText(parcel("2026-12-29", status = DeliveryStatus.READY_FOR_PICKUP), today))
+    }
+
+    @Test fun aRangeOfDaysCountsAsTodayOnEachOfThem() {
+        val range = parcel("2026-12-29", "2026-12-31")
+        assertEquals(listOf(1L, 0L, 0L, 0L, -1L), (28..32).map { Dates.daysUntil(range, LocalDate.of(2026, 12, 1).plusDays(it - 1L)) })
+        // Definitely today comes before maybe today, whatever Parcel's order; both before an overdue one.
+        val today = LocalDate.of(2026, 12, 30)
+        val order = Digest.activeInOrder(listOf(parcel("2026-12-28"), range, parcel("2026-12-30")), today).map { it.description }
+        assertEquals(listOf("2026-12-30", "2026-12-29", "2026-12-28"), order)
+        assertEquals("Expected Tue 29 Dec – Thu 31 Dec", Dates.expectedText(range, LocalDate.of(2026, 12, 30)))
+    }
+
+    @Test fun outForDeliveryIsTodayEvenWhenLate() {
+        val today = LocalDate.of(2026, 12, 30)
+        val out = parcel("2026-12-29", status = DeliveryStatus.OUT_FOR_DELIVERY)
+        assertEquals(0L, Dates.daysUntil(out, today))
+        assertEquals("Expected today", Dates.expectedText(out, today))
+        assertEquals("Today", Dates.shortWhen(out, today)?.short)
+        val missed = parcel("2026-12-29", status = DeliveryStatus.OUT_FOR_DELIVERY, update = "Sorry we missed you")
+        assertEquals(-1L, Dates.daysUntil(missed, today))
+    }
+
     @Test fun comingMomentSaysTheDayOnlyWhenItIsNotToday() {
         assertEquals("09:05", Dates.comingMoment(LocalDateTime.of(today, nine), today))
         assertEquals("09:05 tomorrow", Dates.comingMoment(LocalDateTime.of(today.plusDays(1), nine), today))

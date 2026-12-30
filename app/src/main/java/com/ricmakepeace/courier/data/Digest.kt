@@ -37,10 +37,10 @@ object Digest {
     /** The most deliveries one digest is asked about (it has about 60 characters anyway). */
     const val MAX_DELIVERIES = 6
 
-    /** Deliveries on the way, soonest first, as the app's list orders them (no date: Parcel's order, at the end). */
+    /** Deliveries on the way, as the app's list orders them: [Dates.dueOrder], ties in Parcel's order. */
     fun activeInOrder(deliveries: List<Delivery>, today: LocalDate): List<Delivery> =
         deliveries.filter { it.status != DeliveryStatus.DELIVERED }
-            .sortedBy { Dates.daysUntil(it, today) ?: Long.MAX_VALUE }
+            .sortedBy { Dates.dueOrder(it, today) }
 
     /**
      * Identifies what a digest for [deliveries] on [today] would say: ids, names (full and the

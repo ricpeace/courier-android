@@ -25,15 +25,44 @@ object Dates {
     private val dateShort get() = DateTimeFormatter.ofPattern("d MMM")
     private val dateLong get() = DateTimeFormatter.ofPattern("d MMMM")
 
-    /** Whole days from today until the expected date; null when unknown or already delivered. */
+    /**
+     * Whole days from today until the expected date: 0 on any day of a range of days that has begun,
+     * negative once the last day has passed; null when unknown or already delivered.
+     */
     fun daysUntil(d: Delivery): Long? = daysUntil(d, LocalDate.now())
 
     /** As [daysUntil], counting from [today]. */
     fun daysUntil(d: Delivery, today: LocalDate): Long? {
         if (d.status == DeliveryStatus.DELIVERED) return null
         val expected = d.expected(today) ?: return if (arrivingTodayUndated(d, today)) 0 else null
-        return ChronoUnit.DAYS.between(today, expected.day)
+        return when {
+            expected.day > today -> ChronoUnit.DAYS.between(today, expected.day)
+            expected.lastDay >= today || outNow(d) -> 0
+            else -> ChronoUnit.DAYS.between(today, expected.lastDay)
+        }
     }
+
+    /**
+     * The lists' order: those due today, then a range of days that includes today, then overdue ones
+     * (the most recent first: they could come any day), then the days ahead, and no date at the end.
+     */
+    fun dueOrder(d: Delivery, today: LocalDate): Long {
+        val days = daysUntil(d, today) ?: return Long.MAX_VALUE
+        return when {
+            days > 0 -> 1 + OVERDUE_MAX + days
+            days < 0 -> 1 + minOf(-days, OVERDUE_MAX)
+            outNow(d) || d.expected(today)?.let { it.lastDay > today } != true -> 0
+            else -> 1
+        }
+    }
+
+    private const val OVERDUE_MAX = 1_000_000L
+
+    /** Out for delivery is today, even past Parcel's date; not once it was missed. */
+    private fun outNow(d: Delivery): Boolean = d.status == DeliveryStatus.OUT_FOR_DELIVERY && !NextSteps.looksMissed(d)
+
+    /** The last expected day has passed and it isn't on the van: "was due", not "expected". */
+    private fun isOverdue(d: Delivery, expected: Expected, today: LocalDate) = expected.lastDay < today && !outNow(d)
 
     /**
      * Parcel gives no date, but it's coming today all the same: it's out for delivery, or today's
@@ -57,7 +86,9 @@ object Dates {
             ?: return if (arrivingTodayUndated(d, today)) WhenText("Today", "expected today") else null
         val end = expected.end?.dateTime?.toLocalDate()?.takeIf { it > start }
         return when {
-            end == null || end < today -> WhenText(shortDay(end ?: start, today), "expected ${spokenDay(end ?: start, today)}")
+            isOverdue(d, expected, today) -> WhenText(shortDay(expected.lastDay, today), "was due ${spokenDay(expected.lastDay, today)}")
+            expected.lastDay < today -> WhenText("Today", "expected today") // late, but out for delivery
+            end == null -> WhenText(shortDay(start, today), "expected ${spokenDay(start, today)}")
             start <= today -> WhenText("Until ${shortDay(end, today, midSentence = true)}", "expected by ${spokenDay(end, today, on = false)}")
             ChronoUnit.DAYS.between(today, end) < 7 -> WhenText(
                 "${shortDay(start, today)}–${shortDay(end, today)}",
@@ -134,7 +165,12 @@ object Dates {
         val (start, end) = expected
         val startDay = expected.day
         val day = dayName(startDay, today)
+        if (isOverdue(d, expected, today)) {
+            // Waiting to be collected: it came, so the day it was due says nothing.
+            return if (d.status == DeliveryStatus.READY_FOR_PICKUP) null else "Was due ${expected.lastDay.format(dayFormat)}"
+        }
         return when {
+            expected.lastDay < today -> "Expected today" // late, but out for delivery
             end != null && end.dateTime.toLocalDate() != startDay ->
                 "Expected ${start.dateTime.format(dayFormat)} – ${end.dateTime.format(dayFormat)}"
             start.hasTime && end?.hasTime == true ->

@@ -101,18 +101,18 @@ class WidgetContentTest {
             shows("4 on the way · +1 more · updated 10:30") // the digest has the footer
         }
         render(WidgetSizes.LARGE_4, fontScale = 2f) {
-            shows("Coffee grinder")
-            hides("Running shoes")
+            shows("Running shoes")
+            hides("Coffee grinder")
             shows("4 on the way · +3 more · updated 10:30")
         }
         render(WidgetSizes.MEDIUM_2, fontScale = 2f) {
-            shows("Coffee grinder")
-            hides("Running shoes")
+            shows("Running shoes")
+            hides("Coffee grinder")
         }
         render(WidgetSizes.SMALL_MIN, fontScale = 2f) {
-            shows("Coffee grinder")
-            hides("Ready for pickup") // no room for the status label; TalkBack still reads it
-            onNode(hasContentDescription("Coffee grinder. Ready for pickup")).assert(opens("preview|Coffee grinder"))
+            shows("Running shoes")
+            hides("Out for delivery") // no room for the status label; TalkBack still reads it
+            onNode(hasContentDescription("Running shoes. Out for delivery")).assert(opens("preview|Running shoes"))
         }
     }
 
@@ -169,12 +169,12 @@ class WidgetContentTest {
     }
 
     @Test fun smallShowsTheNextDeliveryOnItsOwn() = render(WidgetSizes.SMALL) {
-        // The grinder's pickup window started yesterday, so it sorts first (as in the app's list).
-        shows("Coffee grinder")
-        shows("Ready for pickup")
-        shows("Until Thu")
-        hides("Running shoes")
-        onNode(hasContentDescription("Coffee grinder. Ready for pickup. Expected by Thursday")).assert(opens("preview|Coffee grinder"))
+        // The grinder can be collected until Thursday; the shoes come today, so they're first (as in the app's list).
+        shows("Running shoes")
+        shows("Out for delivery")
+        shows("Today")
+        hides("Coffee grinder")
+        onNode(hasContentDescription("Running shoes. Out for delivery. Expected today")).assert(opens("preview|Running shoes"))
     }
 
     @Test fun notConnectedAsksToConnect() {

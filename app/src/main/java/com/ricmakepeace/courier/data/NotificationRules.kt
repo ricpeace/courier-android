@@ -248,7 +248,7 @@ object NotificationRules {
         if (alert.dateMovedFrom != null && newDay != null) {
             val line = "Now expected ${Dates.dayName(newDay, today)}"
             // The full estimate (time, or a range of days) takes the first line's place, so the date is said once.
-            val full = expected?.let { "Now " + it.replaceFirstChar(Char::lowercase) } ?: line
+            val full = expected?.takeIf { it.startsWith("Expected") }?.let { "Now " + it.replaceFirstChar(Char::lowercase) } ?: line
             val was = "Was ${Dates.dayName(alert.dateMovedFrom, today)}"
             return AlertText(line, listOfNotNull(full, was, update).joinToString("\n"))
         }

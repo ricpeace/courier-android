@@ -79,8 +79,8 @@ fun DeliveryListScreen(
     val today = LocalDate.now()
     val (active, delivered) = remember(state.visibleDeliveries, today) {
         val (done, open) = state.visibleDeliveries.map { ListEntry(it, today) }.partition { it.delivery.status == DeliveryStatus.DELIVERED }
-        // Soonest first; deliveries without a date keep Parcel's order at the end.
-        open.sortedBy { it.daysUntil ?: Long.MAX_VALUE } to done
+        // Today's, overdue, then soonest first; deliveries without a date keep Parcel's order at the end.
+        open.sortedBy { it.order } to done
     }
     // As on the detail screen, the title is a heading at the top of the list, level with a parcel's
     // name there; the bar shows it only once that heading has scrolled away.
@@ -163,6 +163,7 @@ fun DeliveryListScreen(
 /** A delivery with the dates its row shows, worked out once. */
 private class ListEntry(val delivery: Delivery, today: LocalDate) {
     val daysUntil: Long? = Dates.daysUntil(delivery, today)
+    val order: Long = Dates.dueOrder(delivery, today)
     val whenText: WhenText? = deliveryWhen(delivery)
 }
 
