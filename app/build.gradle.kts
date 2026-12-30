@@ -1,6 +1,18 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
+}
+
+/** What git says, or null outside a clone. */
+fun git(vararg args: String): String? = runCatching {
+    providers.exec { commandLine("git", *args); isIgnoreExitValue = true }.standardOutput.asText.get().trim().ifEmpty { null }
+}.getOrNull()
+
+// The release key and its passwords live outside this public repo, on Ric's Mac (README, "Signing").
+val signing = Properties().apply {
+    File(System.getProperty("user.home"), ".android/courier-signing.properties").takeIf { it.exists() }?.reader()?.use { load(it) }
 }
 
 android {
@@ -13,9 +25,24 @@ android {
         applicationId = "com.ricmakepeace.courier"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
+        // Goes up with every commit, so Android never takes an older build for an update.
+        versionCode = git("rev-list", "--count", "HEAD")?.toIntOrNull() ?: 1
         versionName = "1.0"
+        // Shown in Settings; "+" when built with uncommitted changes.
+        val commit = (git("rev-parse", "--short=7", "HEAD") ?: "unknown") +
+            if (git("status", "--porcelain", "--untracked-files=no") != null) "+" else ""
+        buildConfigField("String", "COMMIT", "\"$commit\"")
+        buildConfigField("String", "COMMIT_DAY", "\"${git("log", "-1", "--format=%cd", "--date=format:%d %b %Y") ?: ""}\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        if (!signing.isEmpty) create("release") {
+            storeFile = file(signing.getProperty("storeFile"))
+            storePassword = signing.getProperty("password")
+            keyAlias = signing.getProperty("keyAlias")
+            keyPassword = signing.getProperty("password")
+        }
     }
 
     buildTypes {
@@ -23,14 +50,17 @@ android {
         // debug also keeps x86_64 for the emulator.
         debug {
             ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+            // The same key as release, so a test build can go over an installed Courier and back.
+            signingConfigs.findByName("release")?.let { signingConfig = it }
         }
         release {
             ndk { abiFilters += listOf("arm64-v8a") }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Personal sideloaded app: sign release builds with the local debug key.
-            signingConfig = signingConfigs.getByName("debug")
+            // Without Courier's key (someone else's clone), their own debug key: it runs, but can't
+            // update a copy signed with Courier's.
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
 
@@ -41,6 +71,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     testOptions {

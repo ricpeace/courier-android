@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import android.text.format.DateFormat
 import android.text.format.Formatter
 import androidx.compose.material3.LinearWavyProgressIndicator
+import com.ricmakepeace.courier.BuildConfig
 import com.ricmakepeace.courier.AiDownloadProgress
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -250,6 +251,8 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            // Which build a device has: the commit it was built from ("+": with changes since) and its day.
+            SectionFooter("Version ${BuildConfig.VERSION_NAME} (${BuildConfig.COMMIT}), ${BuildConfig.COMMIT_DAY}")
         }
     }
 }

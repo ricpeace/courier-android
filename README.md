@@ -84,6 +84,14 @@ like bug fixes and updated models ([ML Kit terms](https://developers.google.com/
    `python3 tools/dependency_audit.py` (see "Updating dependencies").
 5. Open **Courier**, tap **Add API key**, paste the key from web.parcelapp.net → API → Create a Key.
 
+## Signing
+Release builds are signed with Courier's own key, which isn't in this repository. The key is
+`~/.android/courier-release.p12` and `~/.android/courier-signing.properties` says where it is and has its
+password. **Keep a backup of both files**: without them no build can update an installed Courier.
+Without them (in someone else's clone) release builds use that computer's debug key instead.
+
+Settings → About shows which commit a device's build came from.
+
 ## Updating dependencies
 Every file Gradle downloads is checked against a sha256 in `gradle/verification-metadata.xml`, and
 `app/gradle.lockfile` lists exactly what goes into the release APK. After changing any version in
