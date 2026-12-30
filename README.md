@@ -137,6 +137,9 @@ GitHub Actions runs the same audit every Monday and whenever the lock or checksu
 (`.github/workflows/dependency-audit.yml`), so an advisory published after an install still shows up.
 GitHub emails a failed run. Actions in any workflow are pinned to a commit SHA, and a test checks that.
 
+`.github/workflows/app-tests.yml` runs the unit tests, lint and a release build on every push that changes
+the app, and on pull requests. Check it's green before making a release.
+
 ## Project layout
 - `data/` — Parcel API client, JSON parsing, cache and rate limiting
 - `work/` — background check and notifications
