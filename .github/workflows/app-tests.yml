@@ -38,6 +38,17 @@ jobs:
         with:
           persist-credentials: false
 
+      # Downloading every library on every run got "429 Too Many Requests" from Maven Central. Saved
+      # after a run that passes; Gradle still checks each file it downloads against its sha256.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper/dists
+            ~/.m2/repository
+          key: libraries-${{ runner.os }}-${{ hashFiles('gradle/verification-metadata.xml', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: libraries-${{ runner.os }}-
+
       - name: Unit tests, lint and release build
         run: |
           export JAVA_HOME="$JAVA_HOME_25_X64"
