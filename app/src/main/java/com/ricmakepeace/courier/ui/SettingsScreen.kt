@@ -58,6 +58,7 @@ import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.ui.platform.LocalContext
 import com.ricmakepeace.courier.data.Dates
 import com.ricmakepeace.courier.data.DeliveryRepository
+import com.ricmakepeace.courier.data.GitHubReleases
 import com.ricmakepeace.courier.data.MorningSummary
 import com.ricmakepeace.courier.data.NotificationSettings
 import com.ricmakepeace.courier.data.NotifyLevel
@@ -109,6 +110,8 @@ fun SettingsScreen(
     aiDownload: AiDownloadProgress?,
     onDownloadAi: () -> Unit,
     onToggleAi: (Boolean) -> Unit,
+    /** A newer version on GitHub, or null. */
+    updateAvailable: String?,
 ) {
     val uri = LocalUriHandler.current
     // Plain remember, not rememberTextFieldState (which is saveable): the key must never be written to the saved-state Bundle.
@@ -250,6 +253,11 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                updateAvailable?.let {
+                    Button(shapes = ButtonDefaults.shapes(), onClick = { uri.openUri(GitHubReleases.PAGE) }, modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) {
+                        Text("Get Courier $it")
+                    }
+                }
             }
             // Which build a device has: the commit it was built from ("+": with changes since) and its day.
             SectionFooter("Version ${BuildConfig.VERSION_NAME} (${BuildConfig.COMMIT}), ${BuildConfig.COMMIT_DAY}")

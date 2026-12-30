@@ -3,7 +3,9 @@ package com.ricmakepeace.courier.ui
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -56,6 +58,7 @@ import com.ricmakepeace.courier.UiState
 import com.ricmakepeace.courier.data.Dates
 import com.ricmakepeace.courier.data.Delivery
 import com.ricmakepeace.courier.data.DeliveryStatus
+import com.ricmakepeace.courier.data.GitHubReleases
 import com.ricmakepeace.courier.data.NextSteps
 import com.ricmakepeace.courier.data.WhenText
 import java.time.LocalDate
@@ -68,6 +71,8 @@ fun DeliveryListScreen(
     onAdd: () -> Unit,
     onSettings: () -> Unit,
     onRefresh: () -> Unit,
+    /** "Not now" on the card about a newer Courier. */
+    onDismissUpdate: () -> Unit,
     /** The delivery open beside the list (two panes only), marked as selected. */
     selectedId: String? = null,
     /** Where the list opens (first visible item, offset): the list moves when a foldable folds or unfolds. */
@@ -146,6 +151,9 @@ fun DeliveryListScreen(
                             modifier = Modifier.padding(horizontal = 16.dp),
                         )
                     }
+                }
+                state.updateToAnnounce?.let { version ->
+                    item(key = "update") { UpdateCard(version, onDismissUpdate) }
                 }
                 when {
                     !state.hasKey -> item(key = "connect") { ConnectCard(onSettings) }
@@ -265,6 +273,26 @@ private fun DaysBadge(days: Long, status: DeliveryStatus, selected: Boolean) {
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+    }
+}
+
+/** A newer Courier is on GitHub, which doesn't update installed apps itself. */
+@Composable
+private fun UpdateCard(version: String, onDismiss: () -> Unit) {
+    val uri = LocalUriHandler.current
+    TonalCard(Modifier.padding(top = 16.dp)) {
+        Text("Courier $version is available", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+        Text(
+            "Download it from GitHub and install it over this one. Your settings stay.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+        // Wraps at large text sizes.
+        FlowRow(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+            TextButton(shapes = ButtonDefaults.shapes(), onClick = onDismiss) { Text("Not now") }
+            Button(shapes = ButtonDefaults.shapes(), onClick = { uri.openUri(GitHubReleases.PAGE) }) { Text("Get update") }
         }
     }
 }

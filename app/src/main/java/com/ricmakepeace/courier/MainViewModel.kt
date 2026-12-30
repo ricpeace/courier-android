@@ -22,7 +22,9 @@ import com.ricmakepeace.courier.data.DigestCache
 import com.ricmakepeace.courier.data.ExtractedDelivery
 import com.ricmakepeace.courier.data.NewDelivery
 import com.ricmakepeace.courier.data.NotificationSettings
+import com.ricmakepeace.courier.data.GitHubReleases
 import com.ricmakepeace.courier.data.OnDeviceAi
+import com.ricmakepeace.courier.data.ReleaseSource
 import com.ricmakepeace.courier.data.RefreshResult
 import com.ricmakepeace.courier.data.RefreshSettings
 import com.ricmakepeace.courier.data.SavedDigest
@@ -102,6 +104,10 @@ data class UiState(
     val shortTexts: Map<String, String> = emptyMap(),
     /** Where a barcode scan from the Add screen has got to (see [ScanPhase]). */
     val scanner: ScanPhase = ScanPhase.Idle,
+    /** A newer Courier is out (its version, "1.2"): Settings links to it. */
+    val updateAvailable: String? = null,
+    /** The same, until the user says "Not now": the list has a card about it. */
+    val updateToAnnounce: String? = null,
 ) {
     /** What the screens show: any demo deliveries, then Parcel's. Worked out once per state. */
     val visibleDeliveries: List<Delivery> = if (demoDeliveries.isEmpty()) deliveries else demoDeliveries + deliveries
@@ -113,12 +119,16 @@ internal constructor(
     app: Application,
     private val repo: DeliveryRepository,
     private val ai: OnDeviceAi,
+    releases: ReleaseSource = GitHubReleases,
     /** Whether a Courier widget is on a home screen; asked again whenever checks are re-planned. */
     private val widgetPlaced: (Context) -> Boolean = CourierWidgets::anyPlaced,
 ) : AndroidViewModel(app) {
 
     /** The app's own: the shared repository and AI (the system's view model factory calls this). */
     constructor(app: Application) : this(app, DeliveryRepository.get(app), OnDeviceAi.get(DeliveryRepository.get(app)))
+
+    private val updates = repo.updateCheck(BuildConfig.VERSION_NAME, releases)
+    private var updateJob: Job? = null
 
     private val _state = MutableStateFlow(
         UiState(
@@ -132,6 +142,8 @@ internal constructor(
             readsUsedThisHour = repo.readsUsedThisHour(),
             addsLeftToday = repo.addsLeftToday(),
             aiEnabled = repo.onDeviceAiEnabled,
+            updateAvailable = updates.available,
+            updateToAnnounce = updates.toAnnounce,
         ),
     )
     val state = _state.asStateFlow()
@@ -254,6 +266,21 @@ internal constructor(
         val s = _state.value
         if (s.aiEnabled && !s.aiAvailable && !s.aiChecking && s.aiDownload == null) checkAi()
         if (s.aiSupported == null) checkAiSupport()
+        if (updateJob?.isActive != true) {
+            updateJob = viewModelScope.launch {
+                updates.checkIfDue()
+                showUpdate()
+            }
+        }
+    }
+
+    private fun showUpdate() =
+        _state.update { it.copy(updateAvailable = updates.available, updateToAnnounce = updates.toAnnounce) }
+
+    /** "Not now" on the list's card: quiet until the version after that one. Settings still has the link. */
+    fun dismissUpdate() {
+        updates.dismiss()
+        showUpdate()
     }
 
     /**

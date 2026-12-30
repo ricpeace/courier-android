@@ -3,6 +3,7 @@ package com.ricmakepeace.courier
 import android.app.Application
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.work.WorkManager
@@ -25,9 +26,12 @@ import com.ricmakepeace.courier.data.parseDeliveries
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -72,6 +76,11 @@ class MainViewModelTest {
     private val aiRuns = AtomicInteger()
     private lateinit var ai: OnDeviceAi
     private val store = ViewModelStore()
+    private val scopes = mutableListOf<Job>()
+
+    /** Stands in for GitHub's newest release, and counts the times it's asked. */
+    private var latestRelease: String? = null
+    private var releaseAsks = 0
 
     /** Stands in for a Courier widget on the home screen. */
     private var widgetPlaced = false
@@ -98,14 +107,29 @@ class MainViewModelTest {
 
     @After fun tearDown() {
         store.clear() // cancels viewModelScope
+        // Work it had on other threads comes back through Main to finish: wait, or resetMain can clash with it.
+        runBlocking { withTimeout(10_000) { scopes.joinAll() } }
         Dispatchers.resetMain()
         assertEquals("the on-device AI was never asked anything", 0, aiRuns.get())
     }
 
+    @Test fun aNewerCourierIsAnnouncedUntilNotNow() {
+        latestRelease = "v99.0"
+        val vm = viewModel()
+        vm.onResumed()
+        vm.awaitState { it.updateToAnnounce == "99.0" }
+        vm.onResumed()
+        assertEquals("asked once a day", 1, releaseAsks)
+        vm.dismissUpdate()
+        assertNull(vm.state.value.updateToAnnounce)
+        assertEquals("Settings keeps the link", "99.0", vm.state.value.updateAvailable)
+    }
+
     /** A view model on [repo], once it has read the saved list and the carriers. */
     private fun viewModel(): MainViewModel {
-        val factory = viewModelFactory { initializer { MainViewModel(app, repo, ai) { widgetPlaced } } }
+        val factory = viewModelFactory { initializer { MainViewModel(app, repo, ai, { releaseAsks++; latestRelease }) { widgetPlaced } } }
         val vm = ViewModelProvider.create(store, factory)[MainViewModel::class.java]
+        scopes += vm.viewModelScope.coroutineContext.job
         vm.awaitState { it.cacheLoaded && it.carriersLoaded }
         return vm
     }

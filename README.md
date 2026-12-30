@@ -74,7 +74,9 @@ like bug fixes and updated models ([ML Kit terms](https://developers.google.com/
 3. Open **Courier**, tap **Add API key**, and paste the key from web.parcelapp.net → API → Create a Key
    (this needs your own Parcel Premium subscription).
 
-Updates aren't automatic: install the newer `.apk` over the old one, which keeps your settings.
+Courier tells you when a newer version is out: it asks GitHub at most once a day, when you open it, and
+sends nothing about you or your deliveries. Updates aren't automatic: install the newer `.apk` over the
+old one, which keeps your settings.
 Settings → About shows the version you have.
 
 ## Build and install from a Mac

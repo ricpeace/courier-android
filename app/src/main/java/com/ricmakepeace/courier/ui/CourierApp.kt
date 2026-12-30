@@ -215,6 +215,7 @@ fun CourierApp(vm: MainViewModel) {
             onAdd = { Shortcuts.reportUsed(context, AppShortcut.ADD); route = ADD },
             onSettings = { route = SETTINGS },
             onRefresh = { vm.refresh(userInitiated = true) },
+            onDismissUpdate = vm::dismissUpdate,
             selectedId = Panes.selectedId(route, twoPane),
             initialScroll = listScroll.index to listScroll.offset,
             onScrolled = { index, offset ->
@@ -274,6 +275,7 @@ fun CourierApp(vm: MainViewModel) {
                     ) }
                     current == SETTINGS -> SettingsScreen(
                         hasKey = state.hasKey,
+                        updateAvailable = state.updateAvailable,
                         keyRejected = state.keyRejected,
                         notificationsEnabled = state.notificationsEnabled,
                         widgetPlaced = state.widgetPlaced,

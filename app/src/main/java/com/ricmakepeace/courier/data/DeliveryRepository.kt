@@ -48,6 +48,9 @@ class DeliveryRepository internal constructor(
     private class Saved(val list: List<Delivery>?)
     private val savedLock = Any()
 
+    /** A look for a newer Courier, keeping its answers in the app's own settings. */
+    internal fun updateCheck(installed: String, source: ReleaseSource) = UpdateCheck(prefs, installed, source, clock)
+
     private val _refreshes = MutableStateFlow(0)
 
     /**
