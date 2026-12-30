@@ -108,7 +108,7 @@ Raise `versionName`, commit and push. Then, with nothing uncommitted:
 ```
 python3 tools/dependency_audit.py && ./gradlew testDebugUnitTest lintDebug assembleRelease
 cp app/build/outputs/apk/release/app-release.apk courier-1.1.apk
-gh release create v1.1 courier-1.1.apk --draft --target main --title "Courier 1.1" --notes "What changed"
+gh release create v1.1 courier-1.1.apk --draft --target "$(git rev-parse HEAD)" --title "Courier 1.1" --notes "What changed"
 ```
 
 Check the draft on GitHub, then publish it.
