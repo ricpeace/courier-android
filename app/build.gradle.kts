@@ -113,7 +113,7 @@ dependencies {
     // Coroutines come in through lifecycle, work and ML Kit, and once came out lower in the APK
     // (1.10.2) than in the tests (kotlinx-coroutines-test below). The BOM holds every module to one version.
     implementation(platform("org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.11.0"))
-    implementation("org.maplibre.gl:android-sdk:13.8.0")
+    implementation("org.maplibre.gl:android-sdk:13.9.0")
     // On-device Gemini Nano through Android AICore. Optional at runtime: see data/OnDeviceAi.kt.
     implementation("com.google.mlkit:genai-prompt:1.0.0")
     // Barcode scanning on the Add screen (BarcodeScanner.kt): Google's code scanner, drawn by Play

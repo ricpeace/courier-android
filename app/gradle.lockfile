@@ -182,6 +182,6 @@ org.jetbrains:annotations:23.0.0=releaseRuntimeClasspath
 org.jspecify:jspecify:1.0.1=releaseRuntimeClasspath
 org.maplibre.gl:android-sdk-geojson:6.0.1=releaseRuntimeClasspath
 org.maplibre.gl:android-sdk-turf:6.0.1=releaseRuntimeClasspath
-org.maplibre.gl:android-sdk:13.8.0=releaseRuntimeClasspath
+org.maplibre.gl:android-sdk:13.9.0=releaseRuntimeClasspath
 org.maplibre.gl:maplibre-android-gestures:0.0.4=releaseRuntimeClasspath
 empty=
