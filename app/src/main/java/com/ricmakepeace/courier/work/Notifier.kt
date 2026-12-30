@@ -186,6 +186,7 @@ object Notifier {
 
     private fun postAlert(context: Context, alert: Alert, carrierName: String?, quiet: Boolean, hasLive: Boolean) {
         val d = alert.delivery
+        val status = NextSteps.shownStatus(d)
         val is24 = DateFormat.is24HourFormat(context)
         val today = LocalDate.now()
         val channel = when (alert.kind) {
@@ -198,8 +199,8 @@ object Notifier {
         // A moved date isn't a scan: it happened about now, and it's the news, not a buzz to tidy away.
         val dateMoved = alert.dateMovedFrom != null
         val builder = NotificationCompat.Builder(context, channel)
-            .setSmallIcon(StatusIcons.forStatus(d.status))
-            .setColor(d.status.colorArgb)
+            .setSmallIcon(StatusIcons.forStatus(status))
+            .setColor(status.colorArgb)
             .setContentTitle(d.description)
             .setContentText(text.line)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text.expanded))

@@ -48,6 +48,23 @@ class NotificationRulesTest {
     }
 
     @Test
+    fun aMissInTheWordingIsAProblemWhateverParcelsStatus() {
+        val miss = "Sorry, we tried to deliver your parcel. To book a redelivery, please choose an option below."
+        val missed = d(DeliveryStatus.IN_TRANSIT, miss)
+        for (level in NotifyLevel.entries) for (before in listOf(DeliveryStatus.IN_TRANSIT, DeliveryStatus.OUT_FOR_DELIVERY)) {
+            assertEquals("$before $level", AlertKind.PROBLEM, NotificationRules.alertFor(d(before), missed, level)?.kind)
+        }
+        assertEquals("Delivery attempt failed", NotificationRules.headline(missed, today, is24Hour = true))
+        // Told once: not again when Parcel's status catches up, nor as a problem for the scans after it.
+        assertNull(NotificationRules.alertFor(missed, d(DeliveryStatus.FAILED_ATTEMPT, miss), NotifyLevel.ALL))
+        val depot = d(DeliveryStatus.FAILED_ATTEMPT, "Back at the depot")
+        assertEquals(AlertKind.MINOR, NotificationRules.alertFor(d(DeliveryStatus.FAILED_ATTEMPT, miss), depot, NotifyLevel.ALL)?.kind)
+        // A booking isn't a miss, and a live card doesn't outlive one.
+        assertNull(NotificationRules.alertFor(missed, d(DeliveryStatus.IN_TRANSIT, "Redelivery booked"), NotifyLevel.KEY))
+        assertFalse(NotificationRules.wantsLiveUpdate(d(DeliveryStatus.OUT_FOR_DELIVERY, miss)))
+    }
+
+    @Test
     fun shippedIsAStatusChangeButNotAKeyMoment() {
         val old = d(DeliveryStatus.INFO_RECEIVED)
         val new = d(DeliveryStatus.IN_TRANSIT, "Shipped")

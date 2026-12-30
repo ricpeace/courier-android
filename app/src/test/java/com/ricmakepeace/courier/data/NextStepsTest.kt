@@ -84,6 +84,9 @@ class NextStepsTest {
         for (missed in listOf(
             "To book a redelivery, please choose an option below",
             "Sorry we missed you", "We attempted delivery but nobody was home", "Delivery attempted",
+            "We couldn’t deliver your parcel", "Unable to deliver", "We've been unable to deliver your parcel",
+            "We weren't able to deliver", "Your parcel could not be delivered", "Delivery attempt made", "Delivery unsuccessful",
+            "Customer not in", "Carded", "Sorry, you were out", "Sorry we missed you. If you want it sooner, collect it.",
             "Unsuccessful delivery attempt", "We were unable to deliver your parcel", "No one was available to sign",
         )) assertEquals(missed, true, NextSteps.looksMissed(d(DeliveryStatus.OUT_FOR_DELIVERY, missed)))
     }
@@ -94,6 +97,8 @@ class NextStepsTest {
             "Your item is out for delivery", "We'll try to deliver it tomorrow",
             "Your parcel arrived at Docklands DO on Fri 11 Dec and is due for delivery today.",
             "Delivery window 11:00 - 12:00", "Attempting delivery today", "In delivery van",
+            "Out for delivery. If we're unable to deliver, we'll leave it with a neighbour",
+            "Unable to deliver today, we'll try to deliver again tomorrow", "Delivery not attempted yet",
         )) assertEquals(fine, false, NextSteps.looksMissed(d(DeliveryStatus.IN_TRANSIT, fine)))
         // Delivered since, or a problem (its own card): not "missed".
         assertNull(NextSteps.forDelivery(d(DeliveryStatus.DELIVERED, "Sorry we missed you"), "Royal Mail", true))

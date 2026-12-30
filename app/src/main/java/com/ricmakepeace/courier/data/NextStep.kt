@@ -25,13 +25,20 @@ object NextSteps {
      * "we'll try to deliver tomorrow" or "due for delivery today" don't count.
      */
     private val MISSED_WORDING = Regex(
-        "\\b(?:tried to deliver|attempted (?:to deliver|delivery)|delivery (?:was )?attempted|" +
-            "(?:unsuccessful|failed) delivery attempt|delivery attempt (?:was )?(?:unsuccessful|failed)|" +
-            "missed you|(?:book|arrange|request) (?:a |your )?redelivery|" +
-            "(?:couldn't|could not|were unable to|was unable to) deliver|" +
-            "(?:no one|no-one|nobody) (?:was )?(?:home|in|available))\\b",
+        "\\b(?:tried to deliver|attempted (?:to deliver|delivery)|" +
+            "delivery (?:attempt )?(?:was )?(?:attempted|unsuccessful|failed|not possible)|delivery attempt made|" +
+            "(?:unsuccessful|failed) delivery|" +
+            "missed you|left (?:you )?a card|carded|(?:book|arrange|request) (?:a |your )?redelivery|" +
+            "(?:couldn['’]t|could not) (?:deliver|be delivered)|(?:unable|failed) to deliver|" +
+            "(?:(?:was|were|has|have)n['’]t|not)(?: been)? able to deliver|" +
+            "you (?:were|weren['’]t) (?:out|in|home|at home|available)|" +
+            "(?:customer|recipient|addressee|receiver|consignee) (?:was |is )?(?:not (?:in|home|at home|available)|out|absent|unavailable)|" +
+            "(?:no one|no-one|nobody) (?:was )?(?:home|at home|in|available))\\b",
         RegexOption.IGNORE_CASE,
     )
+
+    /** What might happen, not what did: "If we're unable to deliver, we'll leave it with a neighbour." */
+    private val CONDITION = Regex("\\b(?:if|in case|should|unless)\\b", RegexOption.IGNORE_CASE)
 
     /**
      * A carrier's words for a redelivery that's already booked, or another choice already made. On
@@ -43,7 +50,8 @@ object NextSteps {
             "redelivery (?:has been |is |was )?(?:booked|scheduled|arranged|confirmed|requested)|" +
             "(?:booked|scheduled|arranged|confirmed|requested) (?:a |your )?redelivery|" +
             "(?:we['’]ll|we will|we['’]re going to|we are going to) (?:arrange|book|make|attempt) (?:a |your )?redelivery|" +
-            "(?:will be|being) redelivered|(?:we['’]ll|we will) (?:try|deliver) again)\\b",
+            "(?:will be|being) redelivered|(?:we['’]ll|we will) (?:try|deliver) again|" +
+            "(?:we['’]ll|we will) (?:redeliver|re-?attempt|try to deliver (?:it )?again|attempt (?:to deliver|delivery) again))\\b",
         RegexOption.IGNORE_CASE,
     )
 
@@ -62,7 +70,18 @@ object NextSteps {
         }
     }
 
-    internal fun saysMissed(text: String): Boolean = MISSED_WORDING.containsMatchIn(text) && !saysRebooked(text)
+    internal fun saysMissed(text: String): Boolean = !saysRebooked(text) &&
+        MISSED_WORDING.findAll(text).any { m ->
+            // Only the sentence's own "if": "Sorry we missed you. If you were expecting…" is still a miss.
+            val sentence = text.substring(0, m.range.first).substringAfterLast(". ")
+            !CONDITION.containsMatchIn(sentence)
+        }
+
+    /**
+     * The status to show for [d] where Parcel's can lag behind the carrier's words: a missed delivery
+     * reads as one while Parcel still says "In transit".
+     */
+    fun shownStatus(d: Delivery): DeliveryStatus = if (looksMissed(d)) DeliveryStatus.FAILED_ATTEMPT else d.status
 
     internal fun saysRebooked(text: String): Boolean = REBOOKED_WORDING.containsMatchIn(text)
 

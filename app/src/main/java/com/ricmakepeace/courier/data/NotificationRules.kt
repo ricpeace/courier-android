@@ -50,15 +50,21 @@ object NotificationRules {
     fun alertFor(old: Delivery, new: Delivery, level: NotifyLevel, today: LocalDate = LocalDate.now()): Alert? {
         val statusChanged = old.status != new.status
         val newEvent = new.latestEvent != null && new.latestEvent != old.latestEvent
-        if (statusChanged || newEvent) {
+        // A missed delivery is a problem as soon as the carrier's words say so: Parcel's status can
+        // still be "In transit" then (Ric's parcel, 11 Dec 2026), which is no news at most levels.
+        val missed = newEvent && new.status != DeliveryStatus.DELIVERED && NextSteps.saysMissed(new.latestEvent?.text.orEmpty())
+        // Parcel catching up with a miss already told says nothing new.
+        val caughtUp = statusChanged && !newEvent && new.status == DeliveryStatus.FAILED_ATTEMPT && NextSteps.looksMissed(old)
+        if ((statusChanged || newEvent) && !caughtUp) {
             val kind = when {
                 statusChanged && new.status in PROBLEM_STATUSES -> AlertKind.PROBLEM
+                missed -> AlertKind.PROBLEM
                 statusChanged && new.status in KEY_STATUSES -> AlertKind.KEY
                 else -> AlertKind.MINOR
             }
             val wanted = when (level) {
                 NotifyLevel.ALL -> true
-                NotifyLevel.STATUS -> statusChanged
+                NotifyLevel.STATUS -> statusChanged || missed
                 NotifyLevel.KEY -> kind != AlertKind.MINOR
             }
             if (wanted) return Alert(new, kind)
@@ -100,9 +106,10 @@ object NotificationRules {
 
     /**
      * Google reserves Live Updates for things happening right now (like food delivery), not
-     * general parcel tracking, so only a parcel that is actually out for delivery gets one.
+     * general parcel tracking, so only a parcel that is actually out for delivery gets one. Not once
+     * it was missed, even while Parcel still says it's out.
      */
-    fun wantsLiveUpdate(d: Delivery): Boolean = d.status == DeliveryStatus.OUT_FOR_DELIVERY
+    fun wantsLiveUpdate(d: Delivery): Boolean = d.status == DeliveryStatus.OUT_FOR_DELIVERY && !NextSteps.looksMissed(d)
 
     /** Where the van sits on the live card's bar, and where the delivery window opens on it (if shown). */
     data class LiveBar(val progress: Int, val windowOpens: Int?)
@@ -224,7 +231,7 @@ object NotificationRules {
 
     /** First line on the phone and watch: "Out for delivery · 2–4pm". */
     fun headline(d: Delivery, today: LocalDate, is24Hour: Boolean): String =
-        listOfNotNull(d.status.label, expectedShort(d, today, is24Hour)).joinToString(" · ")
+        listOfNotNull(NextSteps.shownStatus(d).label, expectedShort(d, today, is24Hour)).joinToString(" · ")
 
     /**
      * What an alert says. Usually the [headline], then the latest update and the estimate when
@@ -247,7 +254,7 @@ object NotificationRules {
         }
         val line = headline(d, today, is24Hour)
         // Expanded, the update shows below: don't give a window it already states twice.
-        val first = if (timeToday(d, today)?.inLatestUpdate == true) d.status.label else line
+        val first = if (timeToday(d, today)?.inLatestUpdate == true) NextSteps.shownStatus(d).label else line
         return AlertText(line, listOfNotNull(first, update, expected).joinToString("\n"))
     }
 
