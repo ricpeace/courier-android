@@ -2,7 +2,7 @@
 #
 # Runs on Linux: GitHub's Macs are scarce, and the first run never got one. aapt2 is a different
 # file on each system, so gradle/verification-metadata.xml needs its Linux checksum as well as the
-# Mac's; add it by hand when the Android Gradle plugin changes. Nothing secret is here: the release build is signed with a throwaway debug key and not kept, so real releases are still
+# Mac's; tools/update_dependency_locks.sh adds both. Nothing secret is here: the release build is signed with a throwaway debug key and not kept, so real releases are still
 # made on the Mac that has Courier's key (README, "Making a release").
 #
 # Actions are pinned to a commit SHA, as tools/test_workflows.py requires.
