@@ -167,13 +167,9 @@ internal constructor(
 
 
     init {
-        viewModelScope.launch {
-            val cached = repo.cachedDeliveries()
-            _state.update {
-                // A refresh may already have landed; never replace fresh data with the saved copy.
-                if (it.cacheLoaded) it else it.copy(deliveries = cached.orEmpty(), cacheLoaded = true)
-            }
-        }
+        // The saved list at launch, then again after every refresh, including the background checks'
+        // while the app is open or still in memory: opening it from their notification shows their news.
+        viewModelScope.launch { repo.refreshes.collect { showSaved() } }
         loadDemoDeliveries()
         loadCarriers(force = false)
         syncBackgroundWork()
@@ -312,6 +308,18 @@ internal constructor(
                     updateWidget()
                 }
             }
+        }
+    }
+
+    /** Shows the list as last saved, with its time. */
+    private suspend fun showSaved() {
+        while (true) {
+            val updated = repo.lastUpdated
+            val saved = repo.cachedDeliveries().orEmpty()
+            // Signed out, a new key or a newer list while reading: what was read may be out of date.
+            if (repo.lastUpdated != updated) continue
+            _state.update { it.copy(deliveries = saved, cacheLoaded = true, lastUpdated = updated) }
+            return
         }
     }
 

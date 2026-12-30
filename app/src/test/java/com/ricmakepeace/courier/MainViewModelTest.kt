@@ -154,6 +154,22 @@ class MainViewModelTest {
 
     // Refresh
 
+    @Test fun aBackgroundChecksNewsShowsWithoutAskingParcelAgain() {
+        repo.apiKey = "key-1"
+        runBlocking { repo.refresh(force = true) }
+        val vm = viewModel()
+        assertEquals(sample, vm.state.value.deliveries)
+        now += 20 * minute
+        client.json = """{"success":true,"deliveries":[]}"""
+        runBlocking { repo.refresh(force = false, reserve = 6, minAgeMs = 10 * minute) } // the background check
+        // The app comes to the front a minute later, from the check's notification: too soon to ask Parcel.
+        now += minute
+        vm.refresh(userInitiated = false)
+        val s = vm.awaitState { it.deliveries.isEmpty() }
+        assertEquals(repo.lastUpdated, s.lastUpdated)
+        assertEquals(2, client.fetches.get())
+    }
+
     @Test fun pullToRefreshShowsParcelsList() {
         repo.apiKey = "key-1"
         val vm = viewModel()
@@ -468,6 +484,8 @@ class MainViewModelTest {
     private inner class FakeParcel : ParcelClient {
         val fetches = AtomicInteger()
         val adds = AtomicInteger()
+        /** Parcel's answer, when it isn't the sample list. */
+        @Volatile var json: String? = null
         @Volatile var lastKey: String? = null
         @Volatile var failFetch: Exception? = null
         @Volatile var failAdd: Exception? = null
@@ -480,7 +498,7 @@ class MainViewModelTest {
             lastKey = apiKey
             fetchGate?.await()
             failFetch?.let { throw it }
-            return sampleJson
+            return json ?: sampleJson
         }
 
         override suspend fun addDelivery(apiKey: String, d: NewDelivery) {

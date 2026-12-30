@@ -4,6 +4,10 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -43,6 +47,14 @@ class DeliveryRepository internal constructor(
     @Volatile private var saved: Saved? = null
     private class Saved(val list: List<Delivery>?)
     private val savedLock = Any()
+
+    private val _refreshes = MutableStateFlow(0)
+
+    /**
+     * Goes up each time a new list from Parcel is saved, whoever asked for it, so an open app shows
+     * what a background check found instead of the list it had before.
+     */
+    val refreshes: StateFlow<Int> = _refreshes.asStateFlow()
 
     private fun setSaved(value: Saved?) = synchronized(savedLock) { saved = value }
 
@@ -223,6 +235,7 @@ class DeliveryRepository internal constructor(
                 setSaved(if (written.isSuccess) Saved(current) else null)
                 written.getOrThrow()
                 prefs.edit { putLong(KEY_LAST_UPDATED, clock.nowMillis()); remove(KEY_KEY_REJECTIONS) }
+                _refreshes.update { it + 1 } // after the list and its time, which readers take together
                 // Forget mutes and dismissed live cards for parcels that have left Parcel's list.
                 pruneNotificationState(current.mapTo(HashSet()) { it.id })
                 RefreshResult(previous, current)
