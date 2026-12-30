@@ -1,8 +1,8 @@
 # The app's unit tests, lint and a release build, whenever something that goes into it changes.
 #
-# Runs on a Mac because gradle/verification-metadata.xml holds the checksum of the macOS aapt2
-# only (Gradle records the build tools of the machine it runs on). Nothing secret is here: the
-# release build is signed with a throwaway debug key and not kept, so real releases are still
+# Runs on Linux: GitHub's Macs are scarce, and the first run never got one. aapt2 is a different
+# file on each system, so gradle/verification-metadata.xml needs its Linux checksum as well as the
+# Mac's; add it by hand when the Android Gradle plugin changes. Nothing secret is here: the release build is signed with a throwaway debug key and not kept, so real releases are still
 # made on the Mac that has Courier's key (README, "Making a release").
 #
 # Actions are pinned to a commit SHA, as tools/test_workflows.py requires.
@@ -31,7 +31,7 @@ concurrency:
 
 jobs:
   test:
-    runs-on: macos-15
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -40,7 +40,7 @@ jobs:
 
       - name: Unit tests, lint and release build
         run: |
-          export JAVA_HOME="$JAVA_HOME_25_arm64"
+          export JAVA_HOME="$JAVA_HOME_25_X64"
           ./gradlew --no-daemon --continue testDebugUnitTest lintDebug assembleRelease
 
       - name: Failed tests
